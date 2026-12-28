@@ -1,0 +1,13 @@
+{
+  "name": "Studio.Runtime",
+  "references": [
+    "Studio.Core"
+  ],
+  "versionDefines": [
+    {
+      "name": "com.unity.modules.audio",
+      "expression": "1.0.0",
+      "define": "STUDIO_WEBCAM"
+    }
+  ]
+}

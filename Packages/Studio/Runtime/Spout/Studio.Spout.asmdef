@@ -1,0 +1,21 @@
+{
+  "name": "Studio.Spout",
+  "references": [
+    "Studio.Runtime",
+    "Klak.Spout.Runtime"
+  ],
+  "includePlatforms": [
+    "Editor",
+    "WindowsStandalone64"
+  ],
+  "defineConstraints": [
+    "STUDIO_SPOUT"
+  ],
+  "versionDefines": [
+    {
+      "name": "jp.keijiro.klak.spout",
+      "expression": "2.0.6",
+      "define": "STUDIO_SPOUT"
+    }
+  ]
+}

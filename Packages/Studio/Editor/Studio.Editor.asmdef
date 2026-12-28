@@ -1,0 +1,10 @@
+{
+  "name": "Studio.Editor",
+  "references": [
+    "Studio.Core",
+    "Studio.Runtime"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ]
+}

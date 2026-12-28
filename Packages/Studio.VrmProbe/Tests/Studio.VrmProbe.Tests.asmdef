@@ -1,0 +1,10 @@
+{
+  "name": "Studio.VrmProbe.Tests",
+  "references": ["Studio.VrmProbe", "Studio.Core", "Studio.Runtime", "VRM"],
+  "optionalUnityReferences": ["TestAssemblies"],
+  "defineConstraints": ["STUDIO_VRM"],
+  "versionDefines": [
+    { "name": "com.vrmc.univrm", "expression": "0.131.4", "define": "STUDIO_VRM" }
+  ],
+  "autoReferenced": false
+}

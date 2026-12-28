@@ -1,0 +1,64 @@
+# Unity
+[Ll]ibrary/
+[Tt]emp/
+[Oo]bj/
+[Ll]ogs/
+[Uu]ser[Ss]ettings/
+[Mm]emoryCaptures/
+[Rr]ecordings/
+
+# Builds
+[Bb]uild/
+[Bb]uilds/
+*.exe
+*.pdb
+*.log
+*.dll
+*.whl
+*.task
+
+# Python
+__pycache__/
+*.pyc
+
+# IDE
+.vs/
+.idea/
+*.csproj
+*.sln
+*.user
+*.suo
+
+# OS
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Private assets
+PrivateAssets/
+PrivateModels/
+PrivateProjects/
+PersonalData/
+TrackingRecordings/
+CalibrationData/
+*.unitypackage
+*.vrm
+*.fbx
+*.glb
+*.blend
+*.psd
+*.spp
+*.mp4
+*.mov
+*.wav
+*.json.bak
+*.json.bad
+*.json.tmp
+StudioFace/
+StudioPrefabGuid.txt
+StudioVrmPath*.txt

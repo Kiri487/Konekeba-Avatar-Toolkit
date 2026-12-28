@@ -1,0 +1,15 @@
+{
+  "name": "Studio.Editor.Tests",
+  "references": [
+    "Studio.Core",
+    "Studio.Runtime",
+    "Studio.Editor"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "optionalUnityReferences": [
+    "TestAssemblies"
+  ],
+  "autoReferenced": false
+}
