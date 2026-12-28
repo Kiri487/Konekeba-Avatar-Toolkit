@@ -1,0 +1,55 @@
+name: Bug report
+description: Something doesn't work as expected
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. Please check the [FAQ](https://github.com/Kiri487/Konekeba-Avatar-Toolkit#faq) first. You can write in English, Chinese or Japanese.
+
+        **Everything here is public.** Don't upload model files, and hide your face and personal information in screenshots and videos.
+  - type: textarea
+    id: problem
+    attributes:
+      label: What happened?
+      description: Also tell us what you expected. You can drop screenshots here.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Press "Get started"
+        2. Drag in a model
+        3. ...
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: Diagnostic report
+      description: |
+        In the Control Panel, open "Diagnostics", press "Create report" while the problem is happening, then copy it here. It contains no names of characters, devices or files.
+        If you can't open the Control Panel, write your versions of Konekeba, Unity and Windows instead.
+      render: text
+    validations:
+      required: true
+  - type: dropdown
+    id: model
+    attributes:
+      label: Model type
+      options:
+        - Prefab
+        - FBX
+        - VRM 0.x
+        - Not related to a model
+    validations:
+      required: true
+  - type: textarea
+    id: console
+    attributes:
+      label: Console errors
+      description: Red messages in the Unity Console (Window > General > Console), if there are any. Remove names and folder paths that you don't want to share.
+      render: text

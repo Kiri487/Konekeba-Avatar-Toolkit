@@ -83,6 +83,7 @@ To check it, import it into a new empty project. The Control Panel should open w
 
 ## Rules
 
+- Start commit messages and pull request titles with `feat:`, `fix:`, `docs:` or `chore:`, for example `fix: keep the output window open`.
 - The main package must compile without the VRChat SDK, UniVRM and lilToon.
 - Never change the user's models, materials or import settings.
 - The camera and microphone only turn on when the user asks for it.

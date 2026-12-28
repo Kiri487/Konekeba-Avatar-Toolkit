@@ -1,0 +1,25 @@
+name: Feature request
+description: Suggest a new feature or an improvement
+title: "[Feature] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: You can write in English, Chinese or Japanese.
+  - type: textarea
+    id: goal
+    attributes:
+      label: What would you like to do?
+      description: Describe what you want to achieve, not only the feature itself.
+    validations:
+      required: true
+  - type: textarea
+    id: current
+    attributes:
+      label: How do you handle it now?
+      description: Workarounds, or other tools that already do this.
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else?
+      description: Pictures or links that help to explain it. Everything here is public, so don't upload model files or personal information.
