@@ -6,6 +6,49 @@ namespace Studio.Validation.Tests
 {
     public partial class ArmTrackingTests
     {
+        void HeadPoints(float span = .16f, float confidence = 1)
+        {
+            var center = Vector3.up*.65f;
+            Add(BodyJoint.LeftEar, center - Vector3.right*(span*.5f), confidence);
+            Add(BodyJoint.RightEar, center + Vector3.right*(span*.5f));
+            Add(BodyJoint.Nose, center + Vector3.forward*.12f);
+        }
+
+        static Vector3 BaseGoal(HumanoidHands.Arm arm, bool mirror = false)
+        {
+            var w = arm.Motion.Wrist;
+            return arm.Upper.position + new Vector3(mirror ? -w.X : w.X, w.Y, w.Z)*arm.Reach;
+        }
+
+        // Frontal orthographic reference. The recorded screen position is
+        // independent of both the estimated wrist depth and the avatar's IK.
+        void PointFrame(Vector2 tip, bool mirror, float aspect, bool open = false,
+            bool present = true, float solverStep = .02f, float wristShift = 0)
+        {
+            Frame();
+            Sample(Action.Cheeks,false,out var elbow,out var wrist);
+            Send(false,elbow,wrist+Vector3.right*wristShift);
+            var sample = Shape(false,Quaternion.LookRotation(Vector3.up,Vector3.back),open ? 0 : 28,1,0,0);
+            BodyPoint Image(Vector2 position) => new BodyPoint(.5f-position.x,.5f-position.y*aspect,0,1,1);
+            void Set(BodyJoint joint, Vector2 position) => pose.Set(joint,Image(position),pose.World(joint));
+            Set(BodyJoint.LeftShoulder,new Vector2(-.2f,0));
+            Set(BodyJoint.RightShoulder,new Vector2(.2f,0));
+            HeadPoints();
+            Set(BodyJoint.Nose,new Vector2(0,.15f));
+            Set(BodyJoint.LeftEar,new Vector2(-.08f,.15f));
+            Set(BodyJoint.RightEar,new Vector2(.08f,.15f));
+            var end = sample.World[8];
+            for (int j=0;j<HandSample.Count;j++)
+            {
+                var p = sample.World[j];
+                sample.Image[j] = Image(tip + new Vector2(end.X-p.X,end.Y-p.Y));
+            }
+            pose.Set(BodyJoint.RightWrist,sample.Image[0],pose.World(BodyJoint.RightWrist));
+            input.Body(pose,now);
+            input.Push(pose.Sequence,now,now,present ? sample : null,null);
+            hands.Track(pose,now,torso,mirror,settings,solverStep,input,tuning,aspect);
+        }
+
         // Small triangles in world space, with one dominant bone per patch.
         Mesh Skin(Transform[] bones, Vector3[] points, float scale = 1)
         {
@@ -67,64 +110,45 @@ namespace Studio.Validation.Tests
             {
                 Bind(.3f,.26f,half,rise,true,eyeSpan:span,setupSurface:Setup);
                 var map = hands.Surface;
-                Assert.False(hands.UseSurface);
                 Assert.True(map.FaceReady);
                 Assert.Less(Vector3.Distance(cheek,map.Face(new Vector2(1,-.25f))),.002f);
                 Assert.True(map.ShoulderReady(true));
                 Assert.False(map.ShoulderReady(false));
                 Assert.Less(Vector3.Distance(shoulder,map.Shoulder(true)),.002f);
-                Assert.True(map.TryTip(false,out var tip));
+                Assert.True(map.TryTip(false,1,out var tip));
                 Assert.Less(Vector3.Distance(end,tip),.002f);
-                Assert.False(map.TryTip(true,out _));
-                hands.UseSurface = true;
-                var target = new Vector2(.08f,.13f);
-                for (int i=0;i<130;i++) PointFrame(target,false,1);
-                Assert.AreEqual(HumanoidHands.ProjectionRegion.Face,hands.Right.IndexRegion);
-                Assert.True(map.TryTip(false,out tip));
-                Assert.Less(Vector2.Distance(cheek,tip),.008f);
-                Assert.AreEqual(BaseGoal(hands.Right).z,hands.Right.WristTarget.z,.000001f);
+                Assert.False(map.TryTip(true,1,out _));
+                for (int i=0;i<30;i++) PointFrame(new Vector2(.08f,.13f),false,1);
                 Lengths(hands.Right);
-                hands.ProjectHand = true;
-                for (int i=0;i<130;i++) PointFrame(target+new Vector2(.021f,.119f),false,1,open:true);
-                Assert.True(hands.Right.ProjectingHand);
-                Assert.True(map.TrySurface(false,SurfaceLandmarks.HandSurface.Center,out var palm));
-                Assert.Less(Vector2.Distance(cheek,palm),.008f);
-                hands.ProjectHand = false;
+                Assert.True(map.TryTip(false,1,out tip));
+                var bone = model.Animator.GetBoneTransform(HumanBodyBones.RightIndexDistal).position;
+                Assert.Less(Vector3.Distance(bone,tip),.05f,"The tip moves with its bone");
+                var usual = map.Face(new Vector2(1,-.25f));
                 map.CheekSpread = 1.15f;
                 map.FaceLift = .1f;
-                for (int i=0;i<90;i++) PointFrame(target,false,1);
-                Assert.True(map.TryTip(false,out var adjusted));
-                Assert.Greater(adjusted.x,tip.x);
-                Assert.Greater(adjusted.y,tip.y);
-                // Approach, pause at a nonzero gap, then withdraw. Compare
-                // against the full input offset, not just the anchor itself.
-                foreach (float gap in new[] { .06f,.03f,.015f,.03f,.06f })
-                {
-                    for (int i=0;i<75;i++) PointFrame(new Vector2(-.2f+gap,-.02f),false,1);
-                    Assert.True(map.TryTip(false,out var finger));
-                    var expected = (Vector2)map.Shoulder(true)+new Vector2(gap,-.02f)*(hands.Width/.4f);
-                    Assert.Less(Vector2.Distance(expected,finger),.008f);
-                }
+                var adjusted = map.Face(new Vector2(1,-.25f));
+                Assert.Greater(adjusted.x,usual.x);
+                Assert.Greater(adjusted.y,usual.y);
                 CollectionAssert.AreEqual(original,meshes[1].vertices);
             }
             finally { foreach (var mesh in meshes) Object.Destroy(mesh); }
         }
 
-        [TestCase(false,1f,1f)]
-        [TestCase(true,1.77f,.68f)]
-        public void WholeHandFollowsPalmAcrossRegionsAndReleases(bool mirror, float aspect, float scale)
+        [TestCase(false,1f)]
+        [TestCase(true,.68f)]
+        public void SurfacesOfOneHandAreFound(bool left, float scale)
         {
             Mesh mesh = null;
             void Setup()
             {
-                var wrist = model.Animator.GetBoneTransform(mirror ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand);
+                var wrist = model.Animator.GetBoneTransform(left ? HumanBodyBones.LeftHand : HumanBodyBones.RightHand);
                 wrist.localScale *= scale;
-                var center = wrist.position+Vector3.right*((mirror ? -1 : 1)*.048f*scale);
+                var center = wrist.position+Vector3.right*((left ? -1 : 1)*.048f*scale);
                 var depth = Vector3.down*(.010668f*scale);
                 var side = Vector3.forward*(.0273f*scale);
                 var bones = new List<Transform>{wrist,wrist,wrist,wrist};
                 var points = new List<Vector3>{center+depth,center-depth,center+side,center-side};
-                int first = (int)(mirror ? HumanBodyBones.LeftThumbDistal : HumanBodyBones.RightThumbDistal);
+                int first = (int)(left ? HumanBodyBones.LeftThumbDistal : HumanBodyBones.RightThumbDistal);
                 for (int i=0;i<5;i++)
                 {
                     var bone = model.Animator.GetBoneTransform((HumanBodyBones)(first+3*i));
@@ -137,64 +161,17 @@ namespace Studio.Validation.Tests
             {
                 Bind(.30f,.26f,.20f,.15f,true,setupSurface:Setup);
                 var map = hands.Surface;
-                var arm = mirror ? hands.Left : hands.Right;
-                var other = mirror ? hands.Right : hands.Left;
-                Assert.True(map.HandReady(mirror));
-                Assert.False(map.HandReady(!mirror));
-                for (int i=0;i<5;i++) Assert.True(map.TryTip(mirror,i,out _));
-                for (int i=0;i<4;i++) Assert.True(map.TrySurface(mirror,(SurfaceLandmarks.HandSurface)i,out _));
-                Assert.False(hands.ProjectHand);
-                hands.UseSurface = true;
-                // Shape has a 48 mm palm centre and a 167 mm index tip.
-                var relativeTip = new Vector2(.021f,.119f);
-                var point = new Vector2(.06f,.14f)+relativeTip;
-                for (int i=0;i<30;i++) PointFrame(point,mirror,aspect,open:true);
-                Assert.Zero(arm.IndexWeight);
-                hands.ProjectHand = true;
-                for (int i=0;i<30;i++) PointFrame(point,mirror,aspect,open:true,unreliable:true);
-                Assert.Zero(arm.IndexWeight);
-                for (int i=0;i<45;i++)
-                {
-                    PointFrame(point+Vector2.left*(Mathf.PingPong(i,15)*.006f),mirror,aspect,open:true);
-                    Assert.Zero(arm.IndexWeight);
-                }
-                float sign = mirror ? -1 : 1;
-                void Check(Vector2 tip,Vector2 expected)
-                {
-                    for (int i=0;i<130;i++) PointFrame(tip,mirror,aspect,open:true);
-                    Assert.True(arm.ProjectingHand);
-                    Assert.Zero(other.IndexWeight);
-                    Assert.True(map.TrySurface(mirror,SurfaceLandmarks.HandSurface.Center,out var palm));
-                    Assert.Less(Vector2.Distance(expected,palm),.012f);
-                    Assert.AreEqual(BaseGoal(arm,mirror).z,arm.WristTarget.z,.000001f);
-                    Lengths(arm);
-                }
-                var head = model.Animator.GetBoneTransform(HumanBodyBones.Head);
-                Check(point,(Vector2)head.position+new Vector2(sign*.75f,-.125f)*.12f);
-                foreach (float gap in new[]{.05f,.015f,.05f})
-                    Check(new Vector2(-.2f+gap,-.02f)+relativeTip,
-                        (Vector2)other.Upper.position+new Vector2(sign*gap,-.02f));
-                for (int i=0;i<30;i++) PointFrame(point,mirror,aspect,open:true,present:false);
-                Assert.Zero(arm.IndexWeight);
-                Check(point,(Vector2)head.position+new Vector2(sign*.75f,-.125f)*.12f);
-                hands.ProjectHand = false;
-                PointFrame(point,mirror,aspect,open:true);
-                Assert.Zero(arm.IndexWeight);
-                Assert.Less(Vector3.Distance(BaseGoal(arm,mirror),arm.WristTarget),.00001f);
-                hands.ProjectHand = true;
-                for (int i=0;i<65;i++) PointFrame(point-relativeTip,mirror,aspect);
-                Assert.False(arm.ProjectingHand);
-                Assert.AreEqual(HumanoidHands.ProjectionRegion.Face,arm.IndexRegion);
+                Assert.True(map.HandReady(left));
+                Assert.False(map.HandReady(!left));
+                for (int i=0;i<5;i++) Assert.True(map.TryTip(left,i,out _));
+                for (int i=0;i<4;i++) Assert.True(map.TrySurface(left,(SurfaceLandmarks.HandSurface)i,out _));
             }
             finally { if (mesh) Object.Destroy(mesh); }
         }
 
-        [TestCase(false,1f,.06f,false)]
-        [TestCase(true,1.77f,.11f,false)]
-        [TestCase(false,1f,.06f,true)]
-        [TestCase(true,1.77f,.11f,true)]
-        public void ContinuousDistancesFollowMovingHandWithoutDwellOrRegionSwitch(bool mirror,float aspect,float eyes,
-            bool unified)
+        [TestCase(false,1f,.06f)]
+        [TestCase(true,1.77f,.11f)]
+        public void ContinuousDistancesFollowMovingHandWithoutDwellOrRegionSwitch(bool mirror,float aspect,float eyes)
         {
             Mesh mesh = null;
             void Setup()
@@ -216,21 +193,14 @@ namespace Studio.Validation.Tests
             {
                 Bind(.3f,.26f,.20f,.15f,true,eyeSpan:eyes,setupSurface:Setup);
                 var arm = mirror ? hands.Left : hands.Right;
-                var other = mirror ? hands.Right : hands.Left;
                 var map = hands.Surface;
                 Assert.True(map.FaceReady && map.ShoulderReady(!mirror) && map.HandReady(mirror));
-                Assert.False(hands.ContinuousEnabled);
-                Assert.False(hands.UnifiedEnabled);
-                hands.ContinuousBody = true;
-                hands.UnifiedXY = unified;
                 Vector2 tip = new Vector2(.021f,.119f);
                 Vector2 cheek = new Vector2(.08f,.13f);
                 Vector3 Change() => arm.WristTarget-BaseGoal(arm,mirror);
                 void Step(Vector2 point)
                 {
                     PointFrame(point+tip,mirror,aspect,open:true);
-                    Assert.Zero(arm.IndexWeight);
-                    Assert.Zero(other.IndexWeight);
                     Assert.AreEqual(0,Change().z,.00001f);
                     Lengths(arm);
                 }
@@ -261,64 +231,52 @@ namespace Studio.Validation.Tests
                 Assert.Greater(near,0);
                 Assert.Greater(far,near+.01f);
                 Assert.AreEqual(far,Gap(.045f),.003f);
-                if (unified)
-                {
-                    // Identical pose/world data, different image positions.
-                    // The same pixel shift must move the hand immediately,
-                    // even well outside the old acquisition area.
-                    var edge = new Vector2(.24f,.10f);
-                    for (int i=0;i<80;i++) Step(edge);
-                    // Freeze the downstream IK for the round trip. Otherwise
-                    // the second measurement sees a different wrist rotation.
-                    void Observe(Vector2 p) => PointFrame(p+tip,mirror,aspect,open:true,solverStep:0);
-                    Observe(edge);
-                    var initial = arm.WristTarget;
-                    Observe(edge+Vector2.right*.035f);
-                    Assert.Greater((arm.WristTarget.x-initial.x)*(mirror ? -1 : 1),.012f);
-                    Observe(edge);
-                    Assert.Less(Vector2.Distance(initial,arm.WristTarget),.00001f);
-                    for (int i=0;i<40;i++) Step(cheek);
-                    var held = arm.WristTarget;
-                    var original = BaseGoal(arm,mirror);
-                    for (int i=0;i<3;i++)
-                        PointFrame(cheek+tip,mirror,aspect,open:true,present:false,wristShift:.06f);
-                    Assert.Greater(Vector2.Distance(original,BaseGoal(arm,mirror)),.001f);
-                    Assert.Less(Vector2.Distance(held,arm.WristTarget),.0001f);
-                }
+                // Identical pose/world data, different image positions.
+                // The same pixel shift must move the hand immediately,
+                // even well outside the old acquisition area.
+                var edge = new Vector2(.24f,.10f);
+                for (int i=0;i<80;i++) Step(edge);
+                // Freeze the downstream IK for the round trip. Otherwise
+                // the second measurement sees a different wrist rotation.
+                void Observe(Vector2 p) => PointFrame(p+tip,mirror,aspect,open:true,solverStep:0);
+                Observe(edge);
+                var initial = arm.WristTarget;
+                Observe(edge+Vector2.right*.035f);
+                Assert.Greater((arm.WristTarget.x-initial.x)*(mirror ? -1 : 1),.012f);
+                Observe(edge);
+                Assert.Less(Vector2.Distance(initial,arm.WristTarget),.00001f);
+                for (int i=0;i<40;i++) Step(cheek);
+                var held = arm.WristTarget;
+                var original = BaseGoal(arm,mirror);
+                for (int i=0;i<3;i++)
+                    PointFrame(cheek+tip,mirror,aspect,open:true,present:false,wristShift:.06f);
+                Assert.Greater(Vector2.Distance(original,BaseGoal(arm,mirror)),.001f);
+                Assert.Less(Vector2.Distance(held,arm.WristTarget),.0001f);
                 void Lose(int frames, float shift = 0)
                 {
                     for (int i=0;i<frames;i++)
                         PointFrame(cheek+tip,mirror,aspect,open:true,present:false,wristShift:shift);
                 }
-                if (unified)
-                {
-                    // A hidden hand keeps its own correction while following its body estimate.
-                    for (int i=0;i<40;i++) Step(cheek);
-                    var kept = Change();
-                    Assert.Greater(kept.magnitude,.01f);
-                    Lose(35);
-                    Assert.Less(Vector3.Distance(kept,Change()),.0005f);
-                    var before = arm.WristTarget;
-                    Lose(2,.02f);
-                    Assert.Greater(Vector3.Distance(before,arm.WristTarget),.001f);
-                    Assert.Less(Vector3.Distance(kept,Change()),.0005f);
-                    // The correction expires, so a hand that is really gone ends at the estimate.
-                    Lose(90);
-                    Assert.Less(Change().magnitude,.0001f);
-                    for (int i=0;i<50;i++) Step(cheek);
-                    hands.KeepOffset = false;
-                }
+                // A hidden hand keeps its own correction while following its body estimate.
+                for (int i=0;i<40;i++) Step(cheek);
+                var kept = Change();
+                Assert.Greater(kept.magnitude,.01f);
+                Lose(35);
+                Assert.Less(Vector3.Distance(kept,Change()),.0005f);
+                var before = arm.WristTarget;
+                Lose(2,.02f);
+                Assert.Greater(Vector3.Distance(before,arm.WristTarget),.001f);
+                Assert.Less(Vector3.Distance(kept,Change()),.0005f);
+                // The correction expires, so a hand that is really gone ends at the estimate.
+                Lose(90);
+                Assert.Less(Change().magnitude,.0001f);
+                for (int i=0;i<50;i++) Step(cheek);
+                hands.KeepOffset = false;
                 Lose(35);
                 Assert.Less(Change().magnitude,.0001f);
                 hands.KeepOffset = true;
                 for (int i=0;i<50;i++) Step(cheek);
                 Assert.Less(Vector2.Distance(Palm(),target),.012f);
-                PointFrame(cheek+tip,mirror,aspect,open:true,basic:true);
-                Assert.Less(Change().magnitude,.00001f);
-                hands.ContinuousBody = false;
-                hands.UnifiedXY = false;
-                PointFrame(cheek+tip,mirror,aspect,open:true);
-                Assert.Less(Change().magnitude,.00001f);
             }
             finally { if (mesh) Object.Destroy(mesh); }
         }
@@ -357,12 +315,10 @@ namespace Studio.Validation.Tests
             finally { foreach (var mesh in meshes) Object.Destroy(mesh); }
         }
 
-        [TestCase(false,.30f,.26f,.20f,1f,.015f,1f,false)]
-        [TestCase(true,.17f,.13f,.13f,1.77f,.008f,.68f,false)]
-        [TestCase(false,.30f,.26f,.20f,1f,.015f,1f,true)]
-        [TestCase(true,.17f,.13f,.13f,1.77f,.008f,.68f,true)]
+        [TestCase(false,.30f,.26f,.20f,1f,.015f,1f)]
+        [TestCase(true,.17f,.13f,.13f,1.77f,.008f,.68f)]
         public void PalmSurfacesKeepSignedGapAndMidpoint(bool mirror, float upper, float lower,
-            float half, float aspect, float thickness, float handScale, bool unified)
+            float half, float aspect, float thickness, float handScale)
         {
             Mesh mesh = null;
             void Setup()
@@ -387,12 +343,10 @@ namespace Studio.Validation.Tests
                 Bind(upper,lower,half,fullHands:true,eyeSpan:.06f,setupSurface:Setup);
                 var map = hands.Surface;
                 Assert.True(map.PalmsReady);
-                Assert.False(hands.ProjectPalms);
-                hands.UseSurface = hands.ProjectPalms = true;
                 var left = hands.Left;
                 var right = hands.Right;
                 const float rise = .012f;
-                void Step(float gap, bool both = true, bool basic = false, bool facing = true, bool nearFace = false,
+                void Step(float gap, bool both = true, bool facing = true, bool nearFace = false,
                     Vector2 translation = default)
                 {
                     Frame();
@@ -428,55 +382,17 @@ namespace Studio.Validation.Tests
                     var b = Project(false);
                     input.Body(pose,now);
                     input.Push(pose.Sequence,now,now,a,both ? b : null);
-                    hands.Track(pose,now,torso,mirror,settings,.02f,input,tuning,true,aspect,basic,indexProjection:true);
+                    hands.Track(pose,now,torso,mirror,settings,.02f,input,tuning,aspect);
                     var l = BaseGoal(left,mirror);
                     var r = BaseGoal(right,mirror);
-                    if (!hands.ContinuousBody)
+                    // Without a place on the body only the separation is known.
+                    if (!nearFace)
                         Assert.Less((left.WristTarget+right.WristTarget-l-r).magnitude,.00001f);
                     Assert.AreEqual(l.z,left.WristTarget.z,.000001f);
                     Assert.AreEqual(r.z,right.WristTarget.z,.000001f);
                 }
-                foreach (float gap in new[]{.06f,.025f,.01f,0,-.005f,.01f,.025f,.06f})
-                {
-                    for (int i=0;i<90;i++) Step(gap);
-                    var delta = map.Palm(false)-map.Palm(true);
-                    Assert.AreEqual(gap*handScale,delta.x,.003f);
-                    Assert.AreEqual((mirror ? -rise : rise)*handScale,delta.y,.003f);
-                    Lengths(left);
-                    Lengths(right);
-                    Assert.False(hands.Contact);
-                }
                 float Change() => Vector3.Distance(left.WristTarget,BaseGoal(left,mirror));
-                float beforeLoss = Change();
-                Assert.Greater(beforeLoss,.005f*handScale);
-                Step(.06f,false);
-                Assert.AreEqual(beforeLoss,Change(),.00001f);
-                for (int i=0;i<25;i++) Step(.06f,false);
-                Assert.Less(Change(),.00001f);
-                for (int i=0;i<25;i++) Step(.06f);
-                Assert.AreEqual(beforeLoss,Change(),.0005f);
-                for (int i=0;i<25;i++) Step(.06f,facing:false);
-                Assert.Less(Change(),.00001f);
-                for (int i=0;i<25;i++) Step(.06f);
-                Step(.06f,basic:true);
-                Assert.Less(Change(),.00001f);
-                // Sweep through an ambiguous crossing and back. Do not clamp
-                // the separation at contact or continue driving distant palms.
-                for (int i=0;i<24;i++) Step(.06f-i*.006f);
-                for (int i=0;i<30;i++) Step(-.08f);
-                Assert.Less(map.Palm(false).x-map.Palm(true).x,-.05f*handScale);
-                for (int i=0;i<12;i++) Step(-.08f+i*.035f);
-                for (int i=0;i<10;i++) Step(.40f);
-                Assert.Less(Change(),.00001f);
-                Assert.False(hands.Contact);
-                hands.ProjectHand = true;
                 Assert.True(map.HandReady(true) && map.HandReady(false));
-                for (int i=0;i<80;i++) Step(.025f,nearFace:true);
-                Assert.Zero(left.IndexWeight+right.IndexWeight);
-                Assert.Greater(Change(),.005f*handScale);
-                hands.ContinuousPalms = true;
-                hands.UnifiedPalms = unified;
-                hands.ProjectPalms = hands.UseSurface = false;
                 for (int i=0;i<90;i++) Step(.008f);
                 for (int i=0;i<180;i++)
                 {
@@ -489,44 +405,32 @@ namespace Studio.Validation.Tests
                 }
                 for (int i=0;i<60;i++) Step(-.04f);
                 Assert.Less(map.Palm(false).x-map.Palm(true).x,-.02f*handScale);
-                if (unified)
-                {
-                    // A large signed gap with non-facing palms remains a
-                    // measurement, even when the old palm fit would fade.
-                    for (int i=0;i<100;i++) Step(.34f,facing:false);
-                    Assert.AreEqual((.34f+.042f*.508f)*handScale,
-                        map.Palm(false).x-map.Palm(true).x,.008f);
-                }
-                if (unified)
-                {
-                    // Only this hand's own correction remains, with no pull toward the visible one.
-                    float last = Change();
-                    for (int i=0;i<35;i++) Step(.01f,both:false);
-                    Assert.AreEqual(last,Change(),.0005f);
-                    for (int i=0;i<90;i++) Step(.01f,both:false);
-                }
-                else for (int i=0;i<35;i++) Step(.01f,both:false);
+                // A large signed gap with non-facing palms remains a
+                // measurement, even when the old palm fit would fade.
+                for (int i=0;i<100;i++) Step(.34f,facing:false);
+                Assert.AreEqual((.34f+.042f*.508f)*handScale,
+                    map.Palm(false).x-map.Palm(true).x,.008f);
+                // Only this hand's own correction remains, with no pull toward the visible one.
+                float last = Change();
+                for (int i=0;i<35;i++) Step(.01f,both:false);
+                Assert.AreEqual(last,Change(),.0005f);
+                for (int i=0;i<90;i++) Step(.01f,both:false);
                 Assert.Less(Change(),.00001f);
                 for (int i=0;i<50;i++) Step(.01f);
                 Assert.Greater(Change(),.005f*handScale);
-                Step(.01f,basic:true);
-                Assert.Less(Change(),.00001f);
                 Assert.True(map.FaceReady);
-                hands.ContinuousBody = true;
-                hands.UnifiedXY = unified;
                 for (int i=0;i<100;i++) Step(.01f,nearFace:true);
                 for (int i=0;i<150;i++)
                 {
                     Step(.01f,nearFace:true,translation:new Vector2(.045f*Mathf.Sin(i*.06f),.03f*Mathf.Sin(i*.1f)));
                     Assert.Greater(map.Palm(false).x-map.Palm(true).x,0);
-                    Assert.Zero(left.IndexWeight+right.IndexWeight);
                 }
             }
             finally { if (mesh) Object.Destroy(mesh); }
         }
 
         [Test]
-        public void SurfaceUnavailableLeavesIndexProjectionIntact()
+        public void ArmsFollowTheBodyWithoutSurfaces()
         {
             Mesh mesh = null;
             try
@@ -537,19 +441,9 @@ namespace Studio.Validation.Tests
                     mesh = Skin(new[]{head},new[]{head.position});
                     mesh.UploadMeshData(true);
                 });
-                Assert.False(hands.Surface.FaceReady || hands.Surface.ShoulderReady(true) || hands.Surface.TipReady(false));
+                Assert.False(hands.Surface.FaceReady || hands.Surface.ShoulderReady(true) || hands.Surface.TryTip(false,1,out _));
                 Assert.False(hands.Surface.PalmsReady);
                 var target = new Vector2(.06f,.14f);
-                for (int i=0;i<200;i++) PointFrame(target,false,1);
-                var wrist = hands.Right.WristTarget;
-                hands.UseSurface = true;
-                for (int i=0;i<30;i++) PointFrame(target,false,1);
-                Assert.AreEqual(1,hands.Right.IndexWeight);
-                Assert.Less(Vector3.Distance(wrist,hands.Right.WristTarget),.0005f);
-                hands.ContinuousBody = hands.ContinuousPalms = true;
-                for (int i=0;i<40;i++) PointFrame(target,false,1);
-                Assert.Less(Vector3.Distance(BaseGoal(hands.Right),hands.Right.WristTarget),.00001f);
-                hands.UnifiedXY = hands.UnifiedPalms = true;
                 for (int i=0;i<40;i++) PointFrame(target,false,1);
                 Assert.Less(Vector3.Distance(BaseGoal(hands.Right),hands.Right.WristTarget),.00001f);
             }

@@ -18,32 +18,46 @@ namespace Studio.Validation
         public const string Collider = "{fileID: -1631200402, guid: " + Dynamics + ", type: 3}";
         public const string Descriptor = "{fileID: 542108242, guid: 67cc4cb7839cd3741b63733d5adf0442, type: 3}";
 
-        public static IReadOnlyList<(long id, PrefabBlock block)> Load(string path) =>
-            Flatten(path, new Dictionary<string, List<(long, PrefabBlock)>>());
+        // What was read last, with the files it came from. Reading takes long enough to be seen while outfits change.
+        static readonly Dictionary<string, (Dictionary<string, (DateTime, long)> files, List<(long, PrefabBlock)> blocks)> known =
+            new Dictionary<string, (Dictionary<string, (DateTime, long)>, List<(long, PrefabBlock)>)>();
+
+        public static IReadOnlyList<(long id, PrefabBlock block)> Load(string path)
+        {
+            if (known.TryGetValue(path, out var last) && last.files.All(f => Stamp(f.Key) == f.Value)) return last.blocks;
+            known.Remove(path);
+            var files = new Dictionary<string, (DateTime, long)>();
+            var blocks = Flatten(path, new Dictionary<string, List<(long, PrefabBlock)>>(), files);
+            // One that is missing may come back under any path.
+            if (!files.ContainsKey("")) known.Add(path, (files, blocks));
+            return blocks;
+        }
+
+        static (DateTime, long) Stamp(string path)
+        {
+            if (path == "") return default;
+            var file = new FileInfo(path);
+            return file.Exists ? (file.LastWriteTimeUtc, file.Length) : default;
+        }
 
         // Lists the components of a Prefab including nested Prefabs and variant bases, all numbered as in the
         // given file. Every level applies its own overrides and removals, so the outermost value wins.
-        static List<(long id, PrefabBlock block)> Flatten(string path, Dictionary<string, List<(long, PrefabBlock)>> done)
+        static List<(long id, PrefabBlock block)> Flatten(string path, Dictionary<string, List<(long, PrefabBlock)>> done,
+            Dictionary<string, (DateTime, long)> files)
         {
             if (done.TryGetValue(path, out var result)) return result;
             // Registered before descending so a damaged cyclic reference ends.
             done[path] = result = new List<(long, PrefabBlock)>();
+            // Taken before reading, so a change in between is noticed.
+            files[path] = Stamp(path);
             var yaml = File.ReadAllText(path).Replace("\r", "");
-            const string Reference = @"\{fileID: (-?\d+)(?:,\s+guid: (\w+),\s+type: \d+)?\}";
-            foreach (Match m in Regex.Matches(yaml, @"(?ms)^--- !u!1001 &(-?\d+)\n(.*?)(?=^--- |\z)"))
+            foreach (var (instance, source, text) in PrefabText.Nested(yaml))
             {
-                long instance = long.Parse(m.Groups[1].Value);
-                var text = m.Groups[2].Value;
-                var source = Regex.Match(text, @"(?m)^  m_SourcePrefab: " + Reference).Groups[2].Value;
                 var file = AssetDatabase.GUIDToAssetPath(source);
+                if (!File.Exists(file)) files[""] = default;
                 if (!file.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase) || !File.Exists(file)) continue;
-                var removed = new HashSet<long>(Regex.Matches(
-                        Regex.Match(text, @"(?m)^    m_RemovedComponents:\n((?:    - .*\n(?:      .*\n)*)+)").Groups[1].Value, Reference)
-                    .Cast<Match>().Select(r => long.Parse(r.Groups[1].Value)));
-                var changes = Regex.Matches(text, @"(?m)^    - target: " + Reference +
-                        @"\n      propertyPath: (.*)\n      value: ?(.*)\n      objectReference: (\{[^}]*\})").Cast<Match>()
-                    .Where(c => c.Groups[2].Value == source).ToLookup(c => long.Parse(c.Groups[1].Value));
-                foreach (var (id, block) in Flatten(file, done))
+                var (removed, changes) = PrefabText.Overrides(text, source);
+                foreach (var (id, block) in Flatten(file, done, files))
                 {
                     if (removed.Contains(id)) continue;
                     var moved = block.Move(instance);
@@ -69,6 +83,8 @@ namespace Studio.Validation
         readonly string text;
         // Overrides from outer Prefabs by property path.
         readonly Dictionary<string, string> changes = new Dictionary<string, string>();
+        // Searching the text takes long, and the same block is read each time its Prefab is loaded.
+        readonly Dictionary<string, string> fields = new Dictionary<string, string>();
         public PrefabBlock(string text) => this.text = text;
         public void Change(string path, string value) => changes[path] = value;
         // Unity numbers a nested object by combining its own id with that of the instance.
@@ -81,8 +97,11 @@ namespace Studio.Validation
             foreach (var c in changes) moved.Change(c.Key, Local(c.Value));
             return moved;
         }
-        public string Field(string key) => changes.TryGetValue(key, out var value) ? value :
-            Regex.Match(text, @"(?m)^  " + key + @": (.*)$").Groups[1].Value;
+        public string Field(string key)
+        {
+            if (changes.TryGetValue(key, out var value) || fields.TryGetValue(key, out value)) return value;
+            return fields[key] = Regex.Match(text, @"(?m)^  " + key + @": (.*)$").Groups[1].Value;
+        }
         // Elements added by an override start out empty, as Unity only records what differs from that.
         List<T> Resize<T>(List<T> list, string path, T empty)
         {

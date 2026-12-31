@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 using UnityEngine.TestTools;
@@ -169,11 +170,48 @@ namespace Studio.Validation.Tests
                 yield return Settle();
                 Assert.True(preview.SaveShot());
                 Assert.False(preview.ShotChanged);
-                Assert.AreEqual(view, store.LoadShots("first")[2]);
-                Assert.Zero(store.LoadShots("first")[0].zoom);
+                Assert.AreEqual(view, store.LoadShots("first")[3]);
+                Assert.False(store.LoadShots("first").ContainsKey(1));
                 Assert.IsNull(store.LoadShots("second"));
                 Assert.AreEqual(3, store.LoadDaily().shot);
-                Assert.False(store.SaveShots("first", new OutputView[2]));
+                Assert.False(store.SaveShots("first", new System.Collections.Generic.Dictionary<int, OutputView> { [0] = view }));
+                // An added framing starts with what is shown, also on models without their own.
+                Assert.False(preview.AddShot(" "));
+                Assert.True(preview.AddShot(" Waist "));
+                Assert.AreEqual(4, preview.OutputShot);
+                Assert.False(preview.ShotChanged);
+                var added = AvatarPreview.MoreShots(preview.Daily)[0];
+                Assert.AreEqual("Waist", added.name);
+                Assert.True(preview.SetHotkey(added, new Hotkey { key = 0x78 }, out _));
+                Assert.False(preview.SetHotkey(HotkeyAction.Pause, new Hotkey { key = 0x78 }, out var user));
+                Assert.AreSame(added, user.Shot);
+                var wider = view;
+                wider.Scroll(-2);
+                window.Write(wider);
+                yield return Settle();
+                Assert.True(preview.ShotChanged && preview.SaveShot());
+                Assert.AreEqual(wider, store.LoadShots("first")[4]);
+                Assert.AreEqual(view, store.LoadShots("first")[3]);
+                Assert.True(preview.RenameShot(1, "Whole"));
+                Assert.False(preview.RenameShot(4, ""));
+                Assert.AreEqual("Whole", AvatarPreview.ShotName(store.LoadDaily(), 1));
+                Assert.AreEqual("F9", AvatarPreview.MoreShots(store.LoadDaily())[0].key.ToString());
+                preview.ShowShot(3);
+                preview.ShowShot(4);
+                Assert.True(preview.RemoveShot(4));
+                Assert.Zero(preview.OutputShot);
+                preview.ShowShot(4);
+                Assert.Zero(preview.OutputShot, "Gone");
+                // A number is never used twice, so nothing of the removed one comes back.
+                Assert.True(preview.AddShot("Next"));
+                Assert.AreEqual(5, preview.OutputShot);
+                for (int i = 1; i < AvatarPreview.MaxMoreShots; i++) Assert.True(preview.AddShot("More " + i));
+                Assert.False(preview.AddShot("Too many"));
+                foreach (var slot in AvatarPreview.MoreShots(preview.Daily).ToArray()) Assert.True(preview.RemoveShot(slot.id));
+                Assert.False(preview.RemoveShot(1));
+                Assert.True(preview.RenameShot(1, ""));
+                preview.ShowShot(3);
+                yield return Settle();
                 // Switching models keeps the same sender and texture.
                 var first = preview.TrackingFace;
                 preview.SelectSource(1);
@@ -286,9 +324,41 @@ namespace Studio.Validation.Tests
                     Press("end");
                     Press("question-yes");
                     Assert.AreEqual(1, ended);
+                    // Over a box the character can still be hidden, and nothing else behind it be reached.
+                    IEnumerator Settled()
+                    {
+                        until = Time.realtimeSinceStartupAsDouble + .3;
+                        while (Time.realtimeSinceStartupAsDouble < until) yield return null;
+                    }
+                    Press("shot-manage");
+                    yield return Settled();
+                    Assert.True(root.Q("question").Contains((VisualElement)root.focusController.focusedElement), "For Escape");
+                    Assert.False(end.enabledInHierarchy || root.Q("tab-0").enabledInHierarchy);
+                    var hide = root.Q("output-hide");
+                    Assert.AreSame(hide, root.panel.Pick(hide.worldBound.center), "Not covered");
+                    Assert.True(preview.OutputHidden);
+                    Press("output-hide");
+                    Assert.False(preview.OutputHidden);
+                    Press("output-hide");
+                    Assert.True(preview.OutputHidden);
+                    using (var key = KeyDownEvent.GetPooled('\0', KeyCode.Escape, EventModifiers.None))
+                    {
+                        key.target = root.focusController.focusedElement;
+                        ((VisualElement)root.focusController.focusedElement).SendEvent(key);
+                    }
+                    Assert.IsNull(root.Q("question"));
+                    Assert.True(end.enabledInHierarchy && root.Q("tab-0").enabledInHierarchy);
                     preview.StopOutput();
                     Press("end");
                     Assert.AreEqual(2, ended, "Nothing to lose without an output");
+                    // The tracking program failed, not the camera.
+                    LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("Face tracking stopped"));
+                    preview.Open = (session, name) => session.StartInput(() => new Feed(), () => throw new EndOfStreamException(), device: name);
+                    Assert.True(preview.StartTracking("Synthetic", TrackingMode.Face));
+                    until = Time.realtimeSinceStartupAsDouble + 4;
+                    while (preview.TrackingFace.Camera.Active && Time.realtimeSinceStartupAsDouble < until) yield return null;
+                    yield return Settled();
+                    StringAssert.StartsWith("追蹤程式中斷，請再試一次。", root.Q<Label>("live-hint").text);
                 }
                 finally
                 {

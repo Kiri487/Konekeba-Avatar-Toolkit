@@ -31,6 +31,7 @@ namespace Studio.Validation
         // Unity draws the pictures of materials in the background.
         readonly List<(Image image, Material material)> waiting = new List<(Image, Material)>();
         readonly List<(Image image, MaterialSlot slot, ModelPart part)> rowPictures = new List<(Image, MaterialSlot, ModelPart)>();
+        readonly List<(Button button, MaterialSlot slot, ModelPart part)> placeButtons = new List<(Button, MaterialSlot, ModelPart)>();
 
         void BuildMaterials()
         {
@@ -38,8 +39,8 @@ namespace Studio.Validation
             shownMaterials = null;
             if (preview.Materials.Items.Count == 0) return;
             AssetPreview.SetPreviewTextureCacheSize(128);
-            materialFold = Group(partPages[1], T("換材質"), openMaterials);
-            Explain(materialFold, T("使用相同材質的物件會一起變更，也可單獨修改。"));
+            materialFold = Group(partSettings, T("材質"), openMaterials);
+            Explain(materialFold, T("使用相同材質的物件會一起變更，也可單獨修改。道具各自獨立。"));
             materialFold.name = "materials";
             materialFold.RegisterValueChangedCallback(e =>
             {
@@ -60,6 +61,8 @@ namespace Studio.Validation
             if (materialFold == null || !materialFold.value) return;
             // Another outfit or model has its own look.
             if (openMaterial != null && (openOutfit != preview.WornOutfit || !preview.Materials.Items.Contains(openMaterial))) CloseMaterial();
+            // What was hidden meanwhile is not offered any more, so it must not change unseen.
+            if (openPart != null && !Listed(openMaterial, openPart)) openPart = null;
             // The rows stay while nothing about them changes, so a search is not interrupted.
             var state = string.Join("\n", preview.Materials.Items.Select(slot => slot.Key + Look(slot, null) +
                 string.Concat(slot.Parts.Select(p => Listed(slot, p) + Look(slot, p))))) + "\n" + materialNotice + preview.Materials.Missing +
@@ -74,6 +77,7 @@ namespace Studio.Validation
             waiting.RemoveAll(w => w.image.image || !w.material);
             foreach (var (image, slot, part) in rowPictures)
                 if (slot == openMaterial) ShowRow(image, slot, part);
+            RefreshPlaces();
 
             string Look(MaterialSlot slot, ModelPart part)
             {
@@ -84,11 +88,23 @@ namespace Studio.Validation
             }
         }
 
+        // Which objects differ changes while the panel stays open.
+        void RefreshPlaces()
+        {
+            foreach (var (button, slot, part) in placeButtons)
+            {
+                bool alone = preview.ChosenMaterial(slot, part) != null;
+                button.text = PartLabel(part) + (alone ? " •" : "");
+                button.tooltip = alone ? T("已單獨修改。選「全部」修改時會被取代。") : T("僅修改此物件。");
+            }
+        }
+
         void RebuildMaterials()
         {
             materialRows.Clear();
             waiting.Clear();
             rowPictures.Clear();
+            placeButtons.Clear();
             lastButton = null;
             string hint = string.IsNullOrEmpty(materialNotice) ? "" : materialNotice;
             if (preview.Materials.Missing > 0)
@@ -114,17 +130,20 @@ namespace Studio.Validation
         {
             var row = Add(materialRows, "material-row");
             row.name = "material-row-" + slot.Key;
-            MarkOnHover(row, () => slot);
+            MarkOnHover(row, slot);
             var picture = new Image { scaleMode = ScaleMode.ScaleToFit };
             picture.AddToClassList("material-picture");
             row.Add(picture);
             ShowRow(picture, slot, null);
             rowPictures.Add((picture, slot, null));
             var text = Add(row, "material-text");
-            Text(text, slot.Name, "material-name").tooltip = slot.Name + T("\n用在：") + string.Join(T("、"), visible.Select(PartLabel));
+            // The same material may be listed for the clothes and for each prop.
+            var owner = slot.Parts[0].Garment;
+            var name = slot.Name + (owner != null && AvatarPreview.IsProp(owner) ? F("（{0}）", owner.name) : "");
+            Text(text, name, "material-name").tooltip = name + T("\n使用物件：") + string.Join(T("、"), visible.Select(PartLabel));
             var change = preview.ChosenMaterial(slot);
             var now = new List<string>();
-            if (change != null && change.material != "" && change.material != slot.Key) now.Add(FileName(change.material.Split(':')[0]));
+            if (change != null && change.material != "" && change.material != slot.Source) now.Add(FileName(change.material.Split(':')[0]));
             if (change != null && change.image != "") now.Add(FileName(change.image));
             if (change?.color.Id.Length > 0) now.Add(T("已換色"));
             var alone = slot.Parts.Where(p => preview.ChosenMaterial(slot, p) != null).Select(PartLabel).ToArray();
@@ -148,7 +167,8 @@ namespace Studio.Validation
                 var button = ActionButton(actions, title, id + slot.Key, () =>
                 {
                     CloseMaterial();
-                    if (!open && Dressing) OpenMaterial(slot, aspect);
+                    if (open) FinishLook();
+                    else if (Dressing) OpenMaterial(slot, aspect);
                     RefreshMaterials();
                 });
                 button.EnableInClassList("live", open);
@@ -171,6 +191,7 @@ namespace Studio.Validation
         void CloseMaterial()
         {
             (openMaterial, openPart, openOutfit, lastLook) = (null, null, null, null);
+            if (Dressing) preview.TryMaterial();
             materialNotice = null;
         }
 
@@ -191,16 +212,17 @@ namespace Studio.Validation
             panel.name = "material-panel";
             if (visible.Length > 1)
             {
-                Text(panel, T("改動範圍"), "description");
+                Text(panel, T("套用範圍"), "description");
                 var places = Add(panel, "material-actions");
-                Place(T("全部"), null).tooltip = T("不含單獨修改的物件。");
+                places.AddToClassList("places");
+                Place(T("全部"), null).tooltip = T("套用到所有物件，包含單獨修改過的。");
                 foreach (var part in visible)
                 {
-                    bool alone = preview.ChosenMaterial(slot, part) != null;
-                    var button = Place(PartLabel(part) + (alone ? " •" : ""), part);
-                    button.tooltip = alone ? T("已單獨修改，不受「全部」影響。") : T("僅修改此物件。");
-                    MarkOnHover(button, () => part);
+                    var button = Place("", part);
+                    MarkOnHover(button, part);
+                    placeButtons.Add((button, slot, part));
                 }
+                RefreshPlaces();
 
                 Button Place(string title, ModelPart part)
                 {
@@ -215,19 +237,16 @@ namespace Studio.Validation
             }
             if (slot.Personal && preview.WornCharacter.outfits.Count > 1)
             {
-                var others = new Toggle { name = "material-share", text = T("套用到所有穿搭"), tooltip = T("此角色的所有穿搭會使用相同材質。") };
-                others.SetValueWithoutNotify(sharing);
-                others.RegisterValueChangedCallback(e =>
+                var others = TickBox(panel, T("套用到所有穿搭"), "material-share", on =>
                 {
-                    e.StopPropagation();
                     if (!Changing(slot)) return;
-                    sharing = e.newValue;
+                    sharing = on;
                     if (sharing) Changed(slot);
                     // The others return to how they were, this one stays.
                     else if (materialChanged) preview.Recall(lastLook, true);
                     RefreshMaterials();
-                });
-                panel.Add(others);
+                }, T("此角色的所有穿搭會使用相同材質。"));
+                others.SetValueWithoutNotify(sharing);
             }
             if (openAspect == MaterialAspect.Color) BuildColor(panel, slot);
             else if (openAspect == MaterialAspect.Image) BuildImage(panel, slot);
@@ -235,7 +254,7 @@ namespace Studio.Validation
 
             var back = Add(panel, "material-actions");
             back.AddToClassList("restore");
-            ActionButton(back, T("恢復初始"), "material-restore", () =>
+            ActionButton(back, T("恢復初始值"), "material-restore", () =>
             {
                 if (!Changing(slot)) return;
                 materialNotice = null;
@@ -314,16 +333,18 @@ namespace Studio.Validation
         void BuildChoices(VisualElement panel, MaterialSlot slot)
         {
             var part = openPart;
-            var search = new TextField(T("搜尋")) { name = "material-search", tooltip = T("輸入部分材質或資料夾名稱。") };
-            search.AddToClassList("face-search");
-            search.SetValueWithoutNotify(materialSearch);
-            panel.Add(search);
+            var search = SearchField(panel, "material-search", T("輸入部分材質或資料夾名稱。"), materialSearch);
+            Text(panel, T("將滑鼠移至圖片上可預覽。"), "description");
             var none = Text(panel, "", "description");
             none.name = "material-none";
             // Pictures side by side. Rows are only made while visible, since a project may have thousands of materials.
             var found = new List<(string path, Material material)>();
             var rows = new List<int>();
             int columns = 3;
+            // The picture below the pointer. Passing over many of them does not load them all.
+            const int Rest = 150;
+            VisualElement pointed = null;
+            IVisualElementScheduledItem trying = null;
             ListView list = null;
             list = new ListView(rows, 108, Line, Fill) { name = "material-list", selectionType = SelectionType.None };
             list.AddToClassList("material-list");
@@ -342,6 +363,28 @@ namespace Studio.Validation
                 Find();
             });
             Find();
+            trying = list.schedule.Execute(() =>
+            {
+                if (Changing(slot)) preview.TryMaterial(slot, part, pointed?.enabledSelf == true ? pointed.userData as string : null);
+            });
+            trying.Pause();
+            list.Q<ScrollView>().RegisterCallback<PointerOverEvent>(e =>
+                Point(e.target as Button ?? (e.target as VisualElement)?.GetFirstAncestorOfType<Button>()));
+            list.RegisterCallback<PointerLeaveEvent>(e => Leave());
+            list.RegisterCallback<DetachFromPanelEvent>(e => Leave());
+
+            void Point(VisualElement cell)
+            {
+                pointed = cell;
+                trying?.ExecuteLater(Rest);
+            }
+
+            void Leave()
+            {
+                pointed = null;
+                trying?.Pause();
+                if (Dressing) preview.TryMaterial();
+            }
 
             void Find()
             {
@@ -349,8 +392,7 @@ namespace Studio.Validation
                 if (materialSearch == "" && AssetDatabase.Contains(slot.Original)) found.Add((null, slot.Original));
                 found.AddRange(MaterialFiles.Find(slot.Name, AssetDatabase.GetAssetPath(slot.Original), materialSearch).Select(x => (x, (Material)null)));
                 none.text = materialSearch == "" ? T("Assets 內沒有其他材質。") : T("未找到符合的名稱。");
-                none.style.display = found.Count == 0 ? DisplayStyle.Flex : DisplayStyle.None;
-                list.style.display = found.Count == 0 ? DisplayStyle.None : DisplayStyle.Flex;
+                ShowFound(none, list, found.Count);
                 Arrange();
             }
 
@@ -380,6 +422,7 @@ namespace Studio.Validation
                     if (!cell.visible)
                     {
                         cell.name = "";
+                        if (cell == pointed) Leave();
                         continue;
                     }
                     var material = found[index].material;
@@ -396,6 +439,8 @@ namespace Studio.Validation
                     picture.image = null;
                     if (usable) ShowMaterial(picture, material);
                     cell.Q<Label>().text = material ? material.name : "";
+                    // Scrolling gives the place below the pointer another material.
+                    if (cell == pointed) Point(cell);
                 }
             }
 

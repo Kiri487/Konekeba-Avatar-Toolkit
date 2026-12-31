@@ -11,7 +11,7 @@ namespace Studio.Validation
     public sealed partial class FaceMap
     {
         public const string Disabled = "#off";
-        public readonly string[] Labels = new string[FaceMotion.Size];
+        public readonly Mapping[] Labels = new Mapping[FaceMotion.Size];
         public readonly float[] Applied = new float[FaceMotion.Size];
         readonly List<(int source, int target, float coverage)> overlaps = new List<(int, int, float)>();
         readonly Shape[][] targets = new Shape[FaceMotion.Size][];
@@ -21,17 +21,17 @@ namespace Studio.Validation
         readonly bool[] gaze = new bool[2];
         readonly Dictionary<(SkinnedMeshRenderer, int), float> writes = new Dictionary<(SkinnedMeshRenderer, int), float>();
         readonly ExpressionBinding fallback;
-        readonly bool combined, closeJaw;
+        readonly bool combined;
+        bool closeJaw;
         const string IrisName = "eye_small";
         const float IrisMaxWeight = 70f;
         readonly Shape iris;
-        readonly Shape leftLift, rightLift, irisBig;
         Reopen leftBounce, rightBounce;
 
         readonly FaceProfile profile;
         EyeReboundSettings Rebound => profile.rebound;
-        public bool HasLidRebound => leftLift != null || rightLift != null;
-        public bool HasIrisRebound => irisBig != null;
+        public bool HasLidRebound => rebounders[0].Count > 0;
+        public bool HasIrisRebound => rebounders[1].Count + rebounders[2].Count > 0;
 
         struct Reopen
         {
@@ -51,7 +51,7 @@ namespace Studio.Validation
             }
         }
         public int Mapped { get; private set; }
-        public bool Has(C c) => targets[(int)c]?.Length > 0 || vroidInputs?[(int)c] == true;
+        public bool Has(C c) => targets[(int)c]?.Length > 0 || mixedInputs?[(int)c] == true;
         public bool Shared(C c) => shared[(int)c];
         public bool EyeBone(int side) => gaze[side];
 
@@ -76,9 +76,9 @@ namespace Studio.Validation
         internal bool Owns(SkinnedMeshRenderer renderer, int index)
         {
             bool Same(Shape s) => s != null && s.Renderer == renderer && s.Index == index;
-            return targets.Any(t => t?.Any(Same) == true) || Same(iris) || Same(irisBig) || Same(leftLift) || Same(rightLift) ||
+            return targets.Any(t => t?.Any(Same) == true) || rebounders.Any(r => r.Any(x => Same(x.Left) || Same(x.Right))) ||
                 fallback.LeftShapes.Any(Same) || fallback.RightShapes.Any(Same) || fallback.BothShapes.Any(Same) ||
-                vroid?.Values.Any(Same) == true;
+                mixed?.Values.Any(v => v.Any(Same)) == true;
         }
 
         public FaceMap(Shape[] shapes, ExpressionBinding eyes, FaceProfile profile, bool controller,
@@ -104,45 +104,58 @@ namespace Studio.Validation
                 }
                 return own;
             }
+            var chosen = new HashSet<string>(profile.rules.Where((r, i) => FaceMotion.Active((C)i)).Select(r => r.key));
+            // What fits by name, for everything nobody chose by hand, and without what was chosen for something else.
+            var fits = new Shape[FaceMotion.Angles][];
+            var joined = new HashSet<int>();
+            for (int i = 1; i < fits.Length && !controller; i++)
+            {
+                var channel = (C)i;
+                if (!FaceMotion.Active(channel) || channel == C.EyeBlinkLeft || channel == C.EyeBlinkRight || !string.IsNullOrEmpty(profile.rules[i].key)) continue;
+                fits[i] = Named(channel, out approximate[i]);
+                // Some models smile with both corners at once.
+                if (fits[i].Length == 0 && (channel == C.MouthSmileLeft || channel == C.MouthSmileRight) &&
+                    Named((C)LiveExpression.Partner(i), out _).Length == 0) fits[i] = names[Canon("mouthSmile")].ToArray();
+                fits[i] = Array.FindAll(fits[i], s => !chosen.Contains(s.Key));
+            }
+            var lids = eyes.LeftShapes.Concat(eyes.RightShapes).Concat(eyes.BothShapes);
+            // An E may share its shape with another vowel, but that is nothing to guess.
+            chosen.Add(profile.mid.key);
+            var free = Free(shapes, chosen, visible, fits.Where(m => m != null).SelectMany(m => m).Concat(lids));
+            FindOthers(fits, free, joined, leftEye, rightEye);
             for (int i = 1; i < FaceMotion.Angles; i++)
             {
                 var channel = (C)i;
                 if (!FaceMotion.Active(channel)) continue;
                 var key = profile.rules[i].key;
                 bool blink = channel == C.EyeBlinkLeft || channel == C.EyeBlinkRight;
-                if (key == Disabled) { Labels[i] = "Unmapped by user"; continue; }
+                if (key == Disabled) { Labels[i] = MapState.SwitchedOff; continue; }
                 if (controller && (!blink || !string.IsNullOrEmpty(key)))
                 {
-                    Labels[i] = "Blocked by Animator";
+                    Labels[i] = MapState.Animator;
                     continue;
                 }
                 Shape[] match;
                 if (!string.IsNullOrEmpty(key))
                     match = shapes.Where(s => s.Key == key && !Reserved(s.Name)).ToArray();
                 else if (blink)
-                    match = channel == C.EyeBlinkLeft ? eyes.LeftShapes : eyes.RightShapes;
-                else
-                {
-                    match = Named(channel, out approximate[i]);
-                    // Some models smile with both corners at once.
-                    if (match.Length == 0 && (channel == C.MouthSmileLeft || channel == C.MouthSmileRight) &&
-                        Named((C)LiveExpression.Partner(i), out _).Length == 0) match = names[Canon("mouthSmile")].ToArray();
-                }
+                    match = Array.FindAll(channel == C.EyeBlinkLeft ? eyes.LeftShapes : eyes.RightShapes, s => !chosen.Contains(s.Key));
+                else match = fits[i];
                 if (match.Length == 0)
                 {
                     if (string.IsNullOrEmpty(key)) unsupported.Add(channel);
-                    Labels[i] = string.IsNullOrEmpty(key) ? "Unsupported" : "Missing mapping";
+                    Labels[i] = string.IsNullOrEmpty(key) ? MapState.Unsupported : MapState.Missing;
                     continue;
                 }
-                if (match.Length > 1 && (!blink || !string.IsNullOrEmpty(key)))
+                if (match.Length > 1 && (!string.IsNullOrEmpty(key) || (!blink && !joined.Contains(i) && !ExpressionBinding.OnePerMesh(match))))
                 {
-                    Labels[i] = "Ambiguous - map manually";
+                    Labels[i] = MapState.Ambiguous;
                     continue;
                 }
-                if (match.Any(s => !visible.Contains(s.Renderer) ||
-                    !(s.Target > 0) || s.Initial == s.Target))
+                match = match.Where(s => visible.Contains(s.Renderer) && s.Target > 0 && s.Initial != s.Target).ToArray();
+                if (match.Length == 0)
                 {
-                    Labels[i] = "Inactive or no travel";
+                    Labels[i] = MapState.NoTravel;
                     continue;
                 }
                 foreach (var shape in match)
@@ -162,11 +175,11 @@ namespace Studio.Validation
                     owners[slot] = i;
                 }
                 targets[i] = match;
-                Labels[i] = (approximate[i] ? "Approx. " : "") + match[0].Name;
+                Labels[i] = Mapping.To(match[0].Name, approximate[i]);
             }
             foreach (int i in collisions)
             {
-                Labels[i] = "Duplicate - blocked";
+                Labels[i] = MapState.Duplicate;
                 shared[i] = false;
                 targets[i] = null;
             }
@@ -176,7 +189,7 @@ namespace Studio.Validation
                 string.IsNullOrEmpty(profile.rules[(int)C.EyeBlinkRight].key) &&
                 eyes.BothShapes.All(s => !owners.ContainsKey((s.Renderer, s.Index)) && visible.Contains(s.Renderer));
             if (combined) shared[(int)C.EyeBlinkLeft] = shared[(int)C.EyeBlinkRight] = true;
-            if (combined) Labels[(int)C.EyeBlinkLeft] = Labels[(int)C.EyeBlinkRight] = "Both only";
+            if (combined) Labels[(int)C.EyeBlinkLeft] = Labels[(int)C.EyeBlinkRight] = MapState.BothOnly;
             for (int s = 0; s < 2; s++)
             {
                 if (!(s == 0 ? leftEye : rightEye)) continue;
@@ -186,12 +199,12 @@ namespace Studio.Validation
                 gaze[s] = useBone;
                 if (useBone)
                     for (int i = (int)C.EyeLookDownLeft + s; i <= (int)C.EyeLookUpRight; i += 2)
-                        Labels[i] = "Eye bone";
+                        Labels[i] = MapState.EyeBone;
             }
             Mapped = targets.Count(t => t != null);
             closeJaw = Has(C.JawOpen) && approximate[(int)C.JawOpen] && !Has(C.MouthClose) &&
                 string.IsNullOrEmpty(profile.rules[(int)C.MouthClose].key) && !collisions.Contains((int)C.MouthClose);
-            if (closeJaw) Labels[(int)C.MouthClose] = "Visual jaw attenuation";
+            if (closeJaw) Labels[(int)C.MouthClose] = MapState.JawOnly;
 
             // Only link the matching pair of lids and shared iris on the same mesh.
             var left = targets[(int)C.EyeWideLeft]?[0];
@@ -205,23 +218,12 @@ namespace Studio.Validation
                     candidate.Target >= IrisMaxWeight && !owners.ContainsKey((candidate.Renderer, candidate.Index)))
                 {
                     iris = candidate;
-                    Shape FreeShape(string name)
-                    {
-                        if (eyes.Owns(name)) return null;
-                        var group = names[Canon(name)].Where(s => s.Renderer == iris.Renderer).ToArray();
-                        if (group.Length != 1) return null;
-                        var shape = group[0];
-                        return shape.Name == name && shape.Target > shape.Initial &&
-                            !owners.ContainsKey((shape.Renderer, shape.Index)) ? shape : null;
-                    }
-                    if (Has(C.EyeBlinkLeft)) leftLift = FreeShape("eye_open2_left");
-                    if (Has(C.EyeBlinkRight)) rightLift = FreeShape("eye_open2_right");
-                    if (leftLift != null && rightLift != null) irisBig = FreeShape("eye_big");
-                    Labels[(int)C.EyeWideLeft] += " + " + IrisName;
-                    Labels[(int)C.EyeWideRight] += " + " + IrisName;
+                    if (!profile.wideShapes.chosen)
+                        foreach (var side in new[] { C.EyeWideLeft, C.EyeWideRight }) Labels[(int)side] = Labels[(int)side].And(" + " + IrisName);
                 }
             }
 
+            BindRebound(shapes, names, free, eyes, controller, owners.Keys, visible);
             Measure(C.MouthTiltLeft, C.MouthSmileRight);
             Measure(C.MouthTiltLeft, C.MouthFrownLeft);
             Measure(C.MouthTiltRight, C.MouthSmileLeft);
@@ -233,7 +235,12 @@ namespace Studio.Validation
             Measure(C.EyeBlinkRight, C.EyeSquintRight);
             Measure(C.BrowOuterUpLeft, C.BrowInnerUp);
             Measure(C.BrowOuterUpRight, C.BrowInnerUp);
-            if (!controller) BindVroid(shapes, owners, unsupported, visible);
+            if (controller) MidLabel = MapState.Animator;
+            else
+            {
+                BindVroid(shapes, owners, unsupported, visible);
+                BindVowels(shapes, Named(C.JawOpen, out _), Named(C.MouthStretchLeft, out _).Length > 0, owners, unsupported, visible);
+            }
         }
 
         // Project actual travel onto the target's displacement once per binding.
@@ -241,34 +248,40 @@ namespace Studio.Validation
         void Measure(C source, C target)
         {
             if (!Has(source) || !Has(target)) return;
-            var from = targets[(int)source];
-            var to = targets[(int)target];
-            if (from.Length != 1 || to.Length != 1 || from[0].Renderer != to[0].Renderer) return;
-            Shape a = from[0], b = to[0];
-            var mesh = a.Renderer.sharedMesh;
-            if (!mesh.isReadable || mesh.GetBlendShapeFrameCount(a.Index) != 1 ||
-                mesh.GetBlendShapeFrameCount(b.Index) != 1) return;
-            float weightA = mesh.GetBlendShapeFrameWeight(a.Index, 0);
-            float weightB = mesh.GetBlendShapeFrameWeight(b.Index, 0);
-            if (!(weightA > 0 && weightB > 0)) return;
-            var x = new Vector3[mesh.vertexCount];
-            var y = new Vector3[mesh.vertexCount];
-            mesh.GetBlendShapeFrameVertices(a.Index, 0, x, null, null);
-            mesh.GetBlendShapeFrameVertices(b.Index, 0, y, null, null);
             double dot = 0, xx = 0, yy = 0;
-            float scaleA = (a.Target - a.Initial) / weightA;
-            float scaleB = (b.Target - b.Initial) / weightB;
-            for (int k = 0; k < x.Length; k++)
+            foreach (var mesh in targets[(int)target].GroupBy(s => s.Renderer))
             {
-                if (y[k].sqrMagnitude == 0) continue;
-                var u = x[k] * scaleA;
-                var v = y[k] * scaleB;
-                dot += Vector3.Dot(u, v);
-                xx += u.sqrMagnitude;
-                yy += v.sqrMagnitude;
+                // What moves on this mesh, with all shapes that belong together.
+                var x = Travel(targets[(int)source].Where(s => s.Renderer == mesh.Key));
+                var y = Travel(mesh);
+                if (x == null || y == null) continue;
+                for (int k = 0; k < x.Length; k++)
+                {
+                    if (y[k].sqrMagnitude == 0) continue;
+                    dot += Vector3.Dot(x[k], y[k]);
+                    xx += x[k].sqrMagnitude;
+                    yy += y[k].sqrMagnitude;
+                }
             }
             if (dot > 0 && dot >= .8 * Math.Sqrt(xx * yy))
                 overlaps.Add(((int)source, (int)target, (float)(dot / yy)));
+        }
+
+        static Vector3[] Travel(IEnumerable<Shape> shapes)
+        {
+            Vector3[] sum = null;
+            foreach (var shape in shapes)
+            {
+                var mesh = shape.Renderer.sharedMesh;
+                if (!mesh.isReadable || mesh.GetBlendShapeFrameCount(shape.Index) != 1) return null;
+                float weight = mesh.GetBlendShapeFrameWeight(shape.Index, 0);
+                if (!(weight > 0)) return null;
+                var moves = new Vector3[mesh.vertexCount];
+                mesh.GetBlendShapeFrameVertices(shape.Index, 0, moves, null, null);
+                sum ??= new Vector3[moves.Length];
+                for (int k = 0; k < moves.Length; k++) sum[k] += moves[k] * ((shape.Target - shape.Initial) / weight);
+            }
+            return sum;
         }
 
         public static bool Reserved(string name)
@@ -276,36 +289,6 @@ namespace Studio.Validation
             string key = Canon(name);
             return key == "optionpout" || key == "optionpoutleft" || key == "optionpoutright" ||
                 key == "cheekpuff" || key == "cheekpuffleft" || key == "cheekpuffright";
-        }
-
-        static string Canon(string name) => name.Replace("_", "").Replace(".", "").Replace("-", "").ToLowerInvariant();
-
-        static string[] Aliases(C c)
-        {
-            switch (c)
-            {
-                case C.MouthLeft: return new[] { "mouth_position_left" };
-                case C.MouthRight: return new[] { "mouth_position_right" };
-                case C.EyeWideLeft: return new[] { "eyeOpenLeft", "eyeWideL" };
-                case C.EyeWideRight: return new[] { "eyeOpenRight", "eyeWideR" };
-                case C.EyeSquintLeft: return new[] { "eyeSquintL" };
-                case C.EyeSquintRight: return new[] { "eyeSquintR" };
-                case C.BrowDownLeft: return new[] { "eyebrowDownLeft", "browLowererLeft" };
-                case C.BrowDownRight: return new[] { "eyebrowDownRight", "browLowererRight" };
-                case C.BrowOuterUpLeft: return new[] { "eyebrowUpLeft", "browOuterUpL" };
-                case C.BrowOuterUpRight: return new[] { "eyebrowUpRight", "browOuterUpR" };
-                case C.BrowInnerUp: return new[] { "eyebrowUp" };
-                case C.JawOpen: return new[] { "mouthOpen", "mouthA", "vrc.v.aa", "あ" };
-                case C.MouthSmileLeft: return new[] { "mouthSmile2Left", "mouthCornerPullLeft" };
-                case C.MouthSmileRight: return new[] { "mouthSmile2Right", "mouthCornerPullRight" };
-                case C.MouthFrownLeft: return new[] { "mouthSadLeft", "mouthFrownL" };
-                case C.MouthFrownRight: return new[] { "mouthSadRight", "mouthFrownR" };
-                case C.MouthFunnel: return new[] { "mouthO", "vrc.v.oh", "お" };
-                case C.MouthPucker: return new[] { "mouthU", "vrc.v.ou", "う" };
-                case C.MouthStretchLeft: return new[] { "mouthWideLeft", "mouthStretchL" };
-                case C.MouthStretchRight: return new[] { "mouthWideRight", "mouthStretchR" };
-                default: return Array.Empty<string>();
-            }
         }
 
         public void ResetRebound() => leftBounce = rightBounce = default;
@@ -324,15 +307,6 @@ namespace Studio.Validation
         static float Pulse(float age, float peak, float end) =>
             Mathf.SmoothStep(0, 1, Mathf.InverseLerp(0, peak, age)) *
             Mathf.SmoothStep(1, 0, Mathf.InverseLerp(peak, end, age));
-
-        void Lift(Shape shape, float age, float wide)
-        {
-            if (shape == null) return;
-            age *= .33f / Rebound.duration;
-            float lift = Rebound.lid * .01f * (Pulse(age, .05f, .135f) +
-                (25f / 68f) * Rebound.second * .01f * Pulse(age - .135f, .065f, .165f));
-            writes[(shape.Renderer, shape.Index)] = Mathf.Lerp(shape.Initial, shape.Target, lift * (1 - wide));
-        }
 
         // "mid" is the E share of a spread mouth, used as far as "midTrust" allows.
         public void Apply(float[] v, float mid = 0, float midTrust = 0)
@@ -359,35 +333,9 @@ namespace Studio.Validation
                 foreach (var shape in targets[i])
                     writes[(shape.Renderer, shape.Index)] = Mathf.Lerp(shape.Initial, shape.Target, value);
             }
-            if (iris != null)
-            {
-                float wide = (Applied[(int)C.EyeWideLeft] + Applied[(int)C.EyeWideRight]) * .5f;
-                float midpoint = Mathf.Max(iris.Initial, 40f);
-                writes[(iris.Renderer, iris.Index)] = wide <= .5f
-                    ? Mathf.Lerp(iris.Initial, midpoint, Mathf.InverseLerp(.3f, .5f, wide))
-                    : Mathf.Lerp(midpoint, IrisMaxWeight, Mathf.InverseLerp(.5f, 1f, wide));
-                Lift(leftLift, leftBounce.Age, Applied[(int)C.EyeWideLeft]);
-                Lift(rightLift, rightBounce.Age, Applied[(int)C.EyeWideRight]);
-                if (irisBig != null)
-                {
-                    // Shared iris only follows a paired reopen. Leave the wide-eye curve untouched.
-                    float age = Mathf.Min(leftBounce.Age, rightBounce.Age) * .33f / Rebound.duration;
-                    if (Mathf.Abs(leftBounce.Age - rightBounce.Age) > .075f) age = 0;
-                    // Cross neutral between peaks. eye_small has much more travel than eye_big.
-                    float bounce = age < .08f ? Mathf.SmoothStep(0, .8f, Mathf.InverseLerp(.015f, .08f, age))
-                        : age < .155f ? Mathf.SmoothStep(.8f, -.4f, Mathf.InverseLerp(.08f, .155f, age))
-                        : age < .235f ? Mathf.SmoothStep(-.4f, .32f, Mathf.InverseLerp(.155f, .235f, age))
-                        : Mathf.SmoothStep(.32f, 0, Mathf.InverseLerp(.235f, .33f, age));
-                    float strength = 1 - Mathf.InverseLerp(.15f, .3f, wide);
-                    float expansion = Mathf.Max(0, bounce) / .8f * Rebound.expansion * .01f * strength;
-                    if (age > .155f) expansion *= Rebound.second * .01f;
-                    writes[(irisBig.Renderer, irisBig.Index)] = Mathf.Lerp(irisBig.Initial, irisBig.Target, expansion);
-                    if (bounce < 0)
-                        writes[(iris.Renderer, iris.Index)] += Mathf.Min(IrisMaxWeight - iris.Initial,
-                            -bounce / .4f * Rebound.compression * strength);
-                }
-            }
-            if (vroidInputs != null) MixVroid(mid, midTrust);
+            if (mixedInputs != null) MixShapes(mid, midTrust);
+            ApplyWide();
+            ApplyRebound();
             foreach (var entry in writes)
                 entry.Key.Item1.SetBlendShapeWeight(entry.Key.Item2, entry.Value);
         }

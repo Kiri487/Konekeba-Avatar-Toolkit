@@ -136,12 +136,8 @@ namespace Studio.Tests
         public void NearestCaptureSurvivesDifferentRatesAndLateResults()
         {
             var h = new HandTracking();
-            h.Face(1, 1, true, 1.1);
-            h.Face(3, 1.07, true, 1.1);
-            h.Face(2, 1.05, false, 1.1);
             h.Body(Pose(1, .93, .8f, .2f), 1.1);
             h.Push(2, 1.05, 1.1, Sample(.8f), null);
-            Assert.AreEqual(3, h.FacePair.Sequence);
             Assert.AreEqual(0, h.PosePair.Sequence);
             h.Body(Pose(2, 1.05, .8f, .2f), 1.11);
             h.Tick(1.11);
@@ -150,12 +146,9 @@ namespace Studio.Tests
             Assert.False(h.Push(4, 1.04, 1.12, null, null));
             Assert.False(h.Push(5, 1.13, 1.12, null, null));
             Assert.False(h.Push(6, double.NaN, 1.12, null, null));
-            h.Face(4, 1.12, false, 1.12);
             h.Push(4, 1.12, 1.12, null, null);
-            Assert.False(h.FacePair.Detected);
             Assert.AreEqual(HandState.Held, h.Left.State);
             Assert.False(h.Push(7, 1.13, 1.5, Sample(.8f), null));
-            Assert.AreEqual(0, h.FacePair.Sequence);
             Assert.AreEqual(HandState.Missing, h.Left.State);
         }
 

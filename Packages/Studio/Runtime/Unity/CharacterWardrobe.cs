@@ -32,8 +32,6 @@ namespace Studio.Validation
         public Outfit WornOutfit => worn.Outfit;
         // Changes whenever the lists, names or the worn outfit change.
         public int WardrobeVersion { get; private set; }
-        // Changes when only a picture was taken again.
-        public int PictureVersion { get; private set; }
         public bool WardrobeNotSaved { get; private set; }
         // What failed to load last, and why. Null after a success.
         public string FailedOutfit { get; private set; }
@@ -64,27 +62,39 @@ namespace Studio.Validation
 
         void StoreWardrobe()
         {
+            PassOn();
             WardrobeNotSaved = !wardrobeWritable || !store.SaveWardrobe(wardrobe);
         }
 
         void Request(Character character, Outfit outfit)
+        {
+            // Something may have been moved a moment ago.
+            PassOn();
+            Choose(character, outfit);
+        }
+
+        void Choose(Character character, Outfit outfit)
         {
             restoring = false;
             wanted = new Choice { Character = character, Outfit = outfit };
             RequestLoad();
         }
 
+        // A prop whose file was missing and can be loaded again.
+        bool IsBack(Garment garment) => IsProp(garment) && Clothes?.Has(garment.Key) != true && PropProblem(garment) == null;
+
         // Choosing what is already worn does nothing, so a stray click cannot stop tracking.
         public void Wear(Character character, Outfit outfit)
         {
             if (character == null || outfit == null || !wardrobe.characters.Contains(character) ||
                 !character.outfits.Contains(outfit) || (outfit == worn.Outfit && !reload)) return;
-            if (!reload && character == worn.Character && Parts != null && outfit.SameModel(worn.Outfit))
+            PassOn();
+            if (!reload && character == worn.Character && Parts != null && outfit.SameModel(worn.Outfit) && !outfit.garments.Exists(IsBack))
             {
                 ChangeParts(character, outfit);
                 return;
             }
-            Request(character, outfit);
+            Choose(character, outfit);
         }
 
         public void ChooseCharacter(Character character) => Wear(character, character?.Current);
@@ -101,12 +111,13 @@ namespace Studio.Validation
             if (!outfit.Valid()) return;
             var existing = Same(character, outfit);
             if (existing != null) { Wear(character, existing); return; }
+            BringProps(character, outfit);
             Request(character ?? NewCharacter(name), outfit);
         }
 
         // Several outfits may share a model. The one worn last is meant.
         static Outfit Same(Character character, Outfit outfit) => character == null ? null :
-            character.Current?.SameModel(outfit) == true ? character.Current : character.outfits.Find(o => o.SameModel(outfit));
+            character.Current?.SameClothes(outfit) == true ? character.Current : character.outfits.Find(o => o.SameClothes(outfit));
 
         Character NewCharacter(string name) => new Character
         {
@@ -182,6 +193,7 @@ namespace Studio.Validation
                 return false;
             }
             Forget(outfit);
+            if (ForgetUnworn(character)) SaveWardrobe();
             return true;
         }
 
@@ -216,7 +228,7 @@ namespace Studio.Validation
             SaveChanges(true);
             var outfit = from.Current;
             string source = ModelId(outfit), target = model.Identity;
-            // Hands belong to the model. One that another character wears must not change for both.
+            // Hands and shapes belong to the model. One that another character wears must not change for both.
             bool alone = !wardrobe.characters.Exists(c => c != worn.Character && c.outfits.Exists(o => ModelId(o) == target));
             if (!TrackingFace.Borrow(from.id, source, alone)) return false;
             pendingProfile = failedProfile = null;
@@ -319,7 +331,7 @@ namespace Studio.Validation
                     id = Guid.NewGuid().ToString("N"), name = Wardrobe.NewName(ModelLabel(slot), Array.Empty<string>()),
                     guid = slot == 0 ? daily.prefabGuid : "", path = slot == 0 ? "" : ExternalPath(slot) ?? ""
                 };
-                if (!outfit.Valid() || wardrobe.characters.Exists(c => c.outfits.Exists(o => o.SameModel(outfit)))) continue;
+                if (!outfit.Valid() || wardrobe.characters.Exists(c => c.outfits.Exists(o => o.SameClothes(outfit)))) continue;
                 var character = NewCharacter(outfit.name);
                 character.outfits.Add(outfit);
                 character.outfit = outfit.id;
@@ -348,10 +360,22 @@ namespace Studio.Validation
             bool first = wardrobe.characters.Count == 0;
             var character = choice.Character;
             int place = character.outfits.FindIndex(o => o.id == choice.Outfit.id);
+            var before = place < 0 ? null : character.outfits[place];
             if (place < 0) character.outfits.Add(choice.Outfit);
             else character.outfits[place] = choice.Outfit;
             choice.Outfit.identity = model.Identity ?? "";
             character.outfit = choice.Outfit.id;
+            if (leaving.outfit == choice.Outfit) foreach (var other in OtherOutfits) TakeOut(other, leaving.key);
+            leaving = default;
+            // Another place of something shared counts in the other outfits too. Back on the skeleton it is shared nowhere.
+            foreach (var garment in choice.Outfit.garments)
+            {
+                if (before?.garments.Exists(g => g.Key == garment.Key && g.shared && g.at != garment.at) != true) continue;
+                Spread(garment);
+                if (garment.shared) continue;
+                foreach (var other in OtherOutfits.SelectMany(o => o.garments).Where(g => g.Key == garment.Key)) other.shared = false;
+            }
+            ForgetUnworn(character);
             if (!wardrobe.characters.Contains(character)) wardrobe.characters.Add(character);
             wardrobe.character = character.id;
             if (first) AdoptMenu();

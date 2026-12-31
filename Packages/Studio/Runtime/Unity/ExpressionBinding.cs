@@ -26,6 +26,7 @@ namespace Studio.Validation
             }
         }
 
+        static readonly string[] Lids = { "eyeBlink", "eyeClose", "eyeClosed", "eyesClosed", "blink", "Fcl_EYE_Close" };
         readonly Shape[] left, right, both;
         internal Shape[] LeftShapes => left;
         internal Shape[] RightShapes => right;
@@ -85,9 +86,14 @@ namespace Studio.Validation
             return shapes.ToArray();
         }
 
+        // The same shape on several meshes, such as a face and its lashes, moves together. Two on one mesh are a question for the user.
+        internal static bool OnePerMesh(Shape[] shapes) => shapes.Select(s => s.Renderer).Distinct().Count() == shapes.Length &&
+            shapes.Select(s => ShapeNames.Sided(s.Name)).Distinct().Count() == 1;
+
         public static ExpressionBinding Map(Shape[] shapes, string[] overrides)
         {
-            Shape[] Find(int side, params string[][] priorities)
+            ILookup<string, Shape> sided = null;
+            Shape[] Find(int side, string[] others, params string[][] priorities)
             {
                 var chosen = overrides != null && side < overrides.Length ? overrides[side] : null;
                 if (!string.IsNullOrEmpty(chosen))
@@ -95,17 +101,21 @@ namespace Studio.Validation
                     var matches = shapes.Where(s => s.Key == chosen).ToArray();
                     return matches.Length == 1 ? matches : null;
                 }
-                foreach (var names in priorities)
+                // After the usual names those of other standards, with the side written in any way.
+                foreach (var found in priorities.Select(names => shapes.Where(s => names.Contains(s.Name, StringComparer.OrdinalIgnoreCase)))
+                    .Concat(others.Select(name => (sided ??= shapes.ToLookup(s => ShapeNames.Sided(s.Name)))[ShapeNames.Sided(name)])))
                 {
-                    var candidates = shapes.Where(s => names.Contains(s.Name, StringComparer.OrdinalIgnoreCase)).ToArray();
-                    if (candidates.Length != 0) return candidates.Length == 1 ? candidates : null;
+                    // Meshes that are switched off only count when there is nothing else.
+                    var candidates = found.Where(s => s.Renderer.enabled && s.Renderer.gameObject.activeInHierarchy).DefaultIfEmpty().ToArray();
+                    if (candidates[0] == null) candidates = found.ToArray();
+                    if (candidates.Length != 0) return OnePerMesh(candidates) ? candidates : null;
                 }
                 return null;
             }
             return new ExpressionBinding(
-                Find(0, new[]{"eye_close_left","eyeBlinkLeft","blink_l","blink.left","eye_blink_l"}, new[]{"ウィンク"}),
-                Find(1, new[]{"eye_close_right","eyeBlinkRight","blink_r","blink.right","eye_blink_r"}, new[]{"ウィンク右"}),
-                Find(2, new[]{"eye_close","blink","eyes_closed"}, new[]{"まばたき"}));
+                Find(0, Lids.Select(n => n + "Left").Append("ウィンク左").Append("まば左").ToArray(), new[]{"eye_close_left","eyeBlinkLeft","blink_l","blink.left","eye_blink_l"}, new[]{"ウィンク"}),
+                Find(1, Lids.Select(n => n + "Right").Append("ウィンク右").Append("まば右").ToArray(), new[]{"eye_close_right","eyeBlinkRight","blink_r","blink.right","eye_blink_r"}, new[]{"ウィンク右"}),
+                Find(2, Lids.Append("vrc.blink").ToArray(), new[]{"eye_close","blink","eyes_closed"}, new[]{"まばたき"}));
         }
     }
 }

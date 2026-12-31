@@ -41,11 +41,7 @@ namespace Studio.Validation
             Quaternion previousParent;
             public readonly ArmMotion Motion = new ArmMotion();
             public readonly HandArticulation Fingers;
-            internal IndexConstraint indexProjection;
             internal readonly HandProjection projection = new HandProjection();
-            public bool ProjectingHand => indexProjection.Whole && IndexRegion != ProjectionRegion.None;
-            public ProjectionRegion IndexRegion => indexProjection.Active;
-            public float IndexWeight => indexProjection.Weight;
             public Vector3 WristTarget { get; private set; }
             const float PalmShare = .84f;
             readonly float palmLength, halfThickness;
@@ -53,8 +49,6 @@ namespace Studio.Validation
             Quaternion Frame => Hand.rotation * frameInHand;
             Vector3 Offset => new Vector3(0, halfThickness + DepthMm * .001f, palmLength + LengthMm * .001f);
             Vector3 axis;
-            internal float padWeight;
-            internal Vector3 lastPad;
 
             public Arm(Func<HumanBodyBones, Transform> lookup, bool left, Vector3 right)
             {
@@ -143,7 +137,6 @@ namespace Studio.Validation
                 Lower.localRotation = lowerRest;
                 Hand.localRotation = handRest;
                 Motion.Reset();
-                padWeight = 0;
                 previousParent = Upper.parent.rotation;
                 axis = (Hand.position - Upper.position).normalized;
                 Bend = previousParent * Quaternion.Inverse(parentBind) * bindBend;

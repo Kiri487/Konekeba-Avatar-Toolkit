@@ -133,16 +133,4 @@ namespace Studio
             return valid;
         }
     }
-
-    public static class Orientation
-    {
-        // Inverse of crop, clockwise rotation and horizontal reflection (Y up).
-        public static (float x, float y) Restore(float x, float y, bool mirror, bool rotated,
-            float originX, float originY, float width, float height)
-        {
-            if (mirror) x = 1 - x;
-            if (rotated) (x, y) = (1 - y, x);
-            return (originX + width * x, originY + height * y);
-        }
-    }
 }

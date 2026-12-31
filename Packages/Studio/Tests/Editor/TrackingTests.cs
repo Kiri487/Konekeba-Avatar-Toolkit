@@ -33,33 +33,6 @@ namespace Studio.Tests
         }
 
         [Test]
-        public void ThreeReadersNoResult()
-        {
-            var slow = new FrameLane();
-            var reject = new FrameLane();
-            var fast = new FrameLane();
-            int[] returns = new int[9];
-            for (int i = 0; i < 3; i++)
-            {
-                int n = i * 3;
-                slow.Offer(new FrameLane.Lease(i, () => returns[n]++));
-                reject.Offer(new FrameLane.Lease(i, () => returns[n+1]++), false);
-                fast.Offer(new FrameLane.Lease(i, () => returns[n+2]++));
-                fast.ReadFinished(fast.Active);
-            }
-            var first = slow.Active;
-            Assert.AreEqual(0, first.Value);
-            Assert.AreEqual(1, returns[3]);
-            slow.Stop();
-            slow.Stop();
-            Assert.True(slow.Quarantined);
-            Assert.AreEqual(0, returns[0]);
-            slow.ReadFinished(first);
-            slow.ReadFinished(first);
-            Assert.That(returns, Is.All.EqualTo(1));
-        }
-
-        [Test]
         public void IndependentChannelsAndMalformedReplay()
         {
             var head = new SampleOrder();
@@ -75,20 +48,6 @@ namespace Studio.Tests
             tracking.Tick();
             Assert.AreEqual(1, tracking.Left);
             Assert.AreEqual(1, tracking.Memory.Count);
-        }
-
-        [Test]
-        public void PerformerDirections()
-        {
-            foreach (bool mirror in new[] { true, false })
-            foreach (bool turn in new[] { true, false })
-            foreach (var point in new[] { (.25f,.5f), (.75f,1f), (.625f,.5f) })
-            {
-                float x = turn ? point.Item2 : point.Item1;
-                float y = turn ? 1 - point.Item1 : point.Item2;
-                var p = Orientation.Restore(mirror ? 1-x : x, y, mirror, turn, .25f,.25f,.5f,.5f);
-                Assert.AreEqual((.25f + .5f*point.Item1, .25f + .5f*point.Item2), p);
-            }
         }
     }
 }

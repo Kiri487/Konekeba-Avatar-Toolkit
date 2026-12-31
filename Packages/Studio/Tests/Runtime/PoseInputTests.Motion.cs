@@ -104,6 +104,7 @@ namespace Studio.Validation.Tests
                 yield return Wait(.4);
                 Assert.AreEqual(0, Lid(), .01f);
                 preview.SetDoze(false);
+                preview.Blinks = false;
                 preview.TrackingFace.SimulateLoss = true;
                 yield return Wait(5.2);
                 Assert.AreEqual(0, Lid(), .01f, "Switched off");
@@ -223,6 +224,8 @@ namespace Studio.Validation.Tests
                 Assert.AreEqual(24, preview.Breathing.rate);
                 Assert.AreEqual(20, preview.Breathing.depth);
                 Press("breath-reset");
+                Assert.AreEqual(20, preview.Breathing.depth, "Asked first");
+                Press("question-yes");
                 Assert.AreEqual(50, preview.Breathing.depth);
                 Assert.AreEqual(15, preview.Breathing.rate);
                 Assert.False(root.Q<Toggle>("doze").value);
@@ -253,7 +256,7 @@ namespace Studio.Validation.Tests
                 pick.SetValue(null, (Func<string>)(() => "Broken\0.fbx"));
                 LogAssert.Expect(LogType.Exception, new System.Text.RegularExpressions.Regex("ArgumentException"));
                 Press("motion-import");
-                Assert.AreEqual("無法匯入這個檔案，請查看 Console。", root.Q<Label>("motion-notice").text);
+                Assert.AreEqual("無法匯入檔案，詳見 Console。", root.Q<Label>("motion-notice").text);
                 Assert.AreEqual(DisplayStyle.Flex, root.Q<Label>("motion-notice").style.display.value);
             }
             finally

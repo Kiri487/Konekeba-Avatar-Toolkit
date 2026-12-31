@@ -11,9 +11,10 @@ namespace Studio.Validation
         DropdownField mics;
         Button micScan, micToggle;
         VisualElement micLevel, micMark;
-        static readonly string[] MouthModes = { "混合（建議）", "純鏡頭", "純聲音" };
+        static readonly string[] MouthModes = { "混合（建議）", "僅攝影機", "僅聲音" };
         DropdownField mouthMode;
-        Slider micGate, voiceMix, voiceStrength;
+        Slider micGate;
+        UnitSlider voiceMix, voiceStrength;
         Label micHint, vowelHint;
         DropdownField vowelLanguage;
         Toggle vowelUse;
@@ -33,15 +34,9 @@ namespace Studio.Validation
             mics.RegisterValueChangedCallback(e => micNotice = null);
             micScan = ActionButton(row, T("掃描"), "mic-scan", ScanMics);
             var settings = DeviceSettings(page, row, 1, "mic-settings", T("麥克風設定"));
-            micGate = new Slider(T("雜音門檻 dB"), VoiceMeter.MinGate, VoiceMeter.MaxGate)
-                { name = "mic-gate", showInputField = true };
+            micGate = PlainSlider(settings, T("雜音門檻（dB）"), "mic-gate", VoiceMeter.MinGate, VoiceMeter.MaxGate,
+                value => { if (Current) preview.SetVoiceGate(value); }, T("音量超過直線視為說話。若安靜時仍亮起，請調高。"));
             micGate.AddToClassList("saved");
-            micGate.tooltip = T("音量超過直線視為說話。安靜時若會亮起則調高。");
-            micGate.RegisterValueChangedCallback(e =>
-            {
-                if (Current) preview.Voice.Meter.Gate = e.newValue;
-            });
-            settings.Add(micGate);
             var state = Add(page, "controls");
             micToggle = ActionButton(state, T("開啟麥克風"), "mic-toggle", ToggleMic);
             var meter = Add(state, "meter");
@@ -56,42 +51,45 @@ namespace Studio.Validation
         {
             var fold = Group(page, T("說話嘴型"), speechOpen);
             fold.name = "speech";
-            Explain(fold, T("所有模型共用，張嘴幅度除外。"));
-            fold.RegisterValueChangedCallback(e => { if (e.target == fold) speechOpen = e.newValue; });
+            Explain(fold, T("所有角色共用，聲音張嘴幅度與母音形狀除外。"));
+            fold.RegisterValueChangedCallback(e =>
+            {
+                if (e.target != fold) return;
+                speechOpen = e.newValue;
+                CloseLivePicker();
+            });
             page = fold;
             speechMic = Add(page, "controls");
             speechMic.name = "speech-mic";
             speechMic.AddToClassList("extra");
             speechMicHint = Text(speechMic, "", "description");
-            ActionButton(speechMic, T("前往麥克風"), "mic-go", () => GoTo(0, mics)).tooltip = T("到「直播」開啟麥克風。");
+            ActionButton(speechMic, T("前往麥克風"), "mic-go", () => GoTo(LivePage, mics)).tooltip = T("到「直播」開啟麥克風。");
             mouthMode = Choice(page, T("驅動方式"), "mouth-mode");
             mouthMode.choices = new List<string>(Array.ConvertAll(MouthModes, T));
-            mouthMode.tooltip = T("混合：以鏡頭為主，聲音輔助。未偵測到臉部時改用聲音。");
+            mouthMode.tooltip = T("混合：以攝影機為主，聲音輔助。未偵測到臉部時改用聲音。");
             mouthMode.RegisterValueChangedCallback(e =>
             {
                 if (Current && mouthMode.index >= 0) preview.SetMouthMode((MouthMode)mouthMode.index);
             });
-            voiceMix = new Slider(T("聲音比例") + " (%)", MouthMixer.MinMix * 100, 100) { name = "voice-mix", showInputField = true };
+            voiceMix = new UnitSlider(F("{0}（%）", T("聲音比例")), "voice-mix", MouthMixer.MinMix, 1,
+                v => { if (Current) preview.SetVoiceMix(v); });
             voiceMix.AddToClassList("saved");
-            voiceMix.tooltip = T("僅用於混合模式。越高，說話時嘴張得越明顯。");
-            voiceMix.RegisterValueChangedCallback(e => { if (Current) preview.Mouth.Mix = Mathf.Round(e.newValue) / 100; });
+            voiceMix.tooltip = T("僅用於混合模式。數值越高，說話時張嘴越明顯。");
             page.Add(voiceMix);
-            voiceStrength = new Slider(T("張嘴幅度"), MouthMixer.MinStrength, MouthMixer.MaxStrength)
-                { name = "voice-strength", showInputField = true };
+            voiceStrength = new UnitSlider(F("{0}（%）", T("聲音張嘴幅度")), "voice-strength", MouthMixer.MinStrength, MouthMixer.MaxStrength,
+                v => { if (Current) preview.SetVoiceStrength(v); });
             voiceStrength.AddToClassList("model-only");
-            voiceStrength.tooltip = T("聲音控制的開口大小，依模型保存。");
-            voiceStrength.RegisterValueChangedCallback(e => { if (Current) preview.Mouth.Strength = e.newValue; });
+            voiceStrength.tooltip = T("聲音控制的開口大小，依角色保存。");
             page.Add(voiceStrength);
             var vowels = Add(page, "controls");
-            vowelUse = new Toggle { text = T("依母音改變嘴型"), name = "vowel-use", tooltip = T("關閉時僅控制開口大小。") };
-            vowelUse.RegisterValueChangedCallback(e => { if (Current) preview.UseVowels = e.newValue; });
-            vowels.Add(vowelUse);
+            vowelUse = TickBox(vowels, T("依母音改變嘴型"), "vowel-use", on => { if (Current) preview.UseVowels = on; }, T("關閉時僅控制開口大小。"));
             vowelGo = ActionButton(vowels, T("前往校正"), "vowel-go", () =>
             {
                 vowelFold.value = true;
-                GoTo(1, vowelFold);
+                GoTo(CalibrationPage, vowelFold);
             });
             vowelGo.tooltip = T("校正後才能依母音改變嘴型。");
+            BuildVowelShapes(page);
         }
 
         void GoTo(int page, VisualElement target)
@@ -122,7 +120,7 @@ namespace Studio.Validation
             string[] found;
             try { found = MicInput.Devices(); }
             catch (Exception) { found = Array.Empty<string>(); }
-            mics.choices = MicInput.Choices(found, previous, out string pick);
+            mics.choices = FaceSession.DeviceChoices(found, previous, out string pick);
             mics.SetValueWithoutNotify(pick ?? T("請選擇"));
             micNotice = found.Length == 0 ? T("未找到麥克風，請檢查連線與權限。") :
                 mics.choices.Count == 0 ? T("裝置同名，僅能連接其中一支。") :
@@ -176,14 +174,14 @@ namespace Studio.Validation
                 var set = capture.Set;
                 string step = F("{0}/{1}　", capture.Index + 1, set.Count);
                 // Speech must stop before the next vowel begins.
-                vowelHint.text = capture.Paused && voice.Meter.Speaking ? step + T("請暫停發聲。若無反應，到「直播」按麥克風旁的齒輪，調高雜音門檻。") :
+                vowelHint.text = capture.Paused && voice.Meter.Speaking ? step + T("請保持安靜。若沒有反應，請到「直播」按麥克風旁的齒輪，調高雜音門檻。") :
                     F("{0}長音「{1}」（{2}）　{3:P0}", step, set.Symbols[capture.Index], T(set.Examples[capture.Index]), capture.Progress) +
                     (voice.Muted || now - heard > Unheard ? T("\n未偵測到聲音，請檢查靜音鍵與權限。") : "");
             }
             else if (preview && preview.VowelNotice != null && !voice.Meter.Speaking) vowelHint.text = preview.VowelNotice;
-            else if (!ready) vowelHint.text = F("{0}尚未校正，目前僅控制開口大小。請依提示各念約一秒，不保存聲音。", T(language.Name)) +
+            else if (!ready) vowelHint.text = F("{0}尚未校正，僅控制開口大小。請依提示各念約一秒，不保存聲音。", T(language.Name)) +
                 (voice.State == VoiceState.Live ? "" : T("\n請先到「直播」開啟麥克風。"));
-            else if (!preview.UseVowels) vowelHint.text = T("母音嘴型已關閉，可在「表情」的「說話嘴型」開啟。");
+            else if (!preview.UseVowels) vowelHint.text = T("「依母音改變嘴型」已關閉，可在「表情」的「說話嘴型」開啟。");
             else if (voice.State == VoiceState.Live && voice.Device != vowels.Profile.device)
                 vowelHint.text = T("麥克風與校正時不同，辨識不準時請重新校正。");
             else if (voice.State != VoiceState.Live) vowelHint.text = T("已校正。重新校正需先到「直播」開啟麥克風。");
@@ -217,12 +215,12 @@ namespace Studio.Validation
             mouthMode.SetEnabled(Current);
             mouthMode.SetValueWithoutNotify(T(MouthModes[(int)mode]));
             voiceMix.SetEnabled(Current && mode == MouthMode.Hybrid);
-            voiceMix.SetValueWithoutNotify(Mathf.Round((voice != null ? preview.Mouth.Mix : Daily.voiceMix) * 100));
+            voiceMix.Show(voice != null ? preview.Mouth.Mix : Daily.voiceMix);
             Display(speechMic, Current && !active && mode != MouthMode.Camera);
-            speechMicHint.text = mode == MouthMode.Voice ? T("純聲音模式需開啟麥克風。") :
-                voice != null && preview.TrackingFace?.Camera.Active == true ? T("麥克風未開啟，嘴型僅依鏡頭。") : T("鏡頭與麥克風都未開啟。");
+            speechMicHint.text = mode == MouthMode.Voice ? T("僅聲音模式需開啟麥克風。") :
+                voice != null && preview.TrackingFace?.Camera.Active == true ? T("麥克風未開啟，嘴型僅依攝影機。") : T("攝影機與麥克風都未開啟。");
             voiceStrength.SetEnabled(Current && mode != MouthMode.Camera);
-            voiceStrength.SetValueWithoutNotify(voice != null ? preview.Mouth.Strength : 1);
+            voiceStrength.Show(voice != null ? preview.Mouth.Strength : 1);
             micMark.style.left = Percent(gate);
             RefreshVowels(voice);
             micLevel.style.width = Percent(active ? meter.Decibels : VoiceMeter.Floor);
@@ -232,8 +230,9 @@ namespace Studio.Validation
                 voice.State == VoiceState.Starting ? T("等待麥克風聲音…") :
                 voice.Muted ? T("未偵測到聲音，請檢查靜音鍵與權限。") :
                 active ? (meter.Speaking ? T("收音中 · 說話") : T("收音中 · 安靜")) :
-                mode == MouthMode.Voice ? T("純聲音模式需開啟麥克風。") :
                 !MicInput.Available ? T("目前平台無法使用麥克風。") :
+                Current && mics.index < 0 ? mics.choices.Count > 0 ? T("請選擇麥克風。") : T("請掃描並選擇麥克風。") :
+                mode == MouthMode.Voice ? T("僅聲音模式需開啟麥克風。") :
                 T("已關閉。僅在本機分析，不播放、不錄音。"));
         }
 

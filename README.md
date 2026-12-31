@@ -43,10 +43,10 @@ Characters and settings are saved automatically. Model files are not copied, so 
 ### Expression calibration and automatic expressions
 
 1. Go to “Calibrate → Expression calibration”, choose “Quick (recommended)” and press “Calibrate”. Choose “Standard” instead for more accuracy.
-2. In the “Faces” tab, press “＋ New expression”, then “＋ Add adjustment”, and choose the face shapes to change.
+2. In the “Faces” tab, press “＋ New expression”, then “＋ Add shape”, and choose the face shapes to change.
 3. Press “Record” to unfold the settings, then “Record my face”, and make the expression when told to.
 
-Your character then switches whenever you make the same expression. You can turn this off. If it triggers by mistake too often, press the gear and lower “Sensitivity”. Recording only keeps values, never images.
+Your character then switches whenever you make the same expression. You can turn this off. If it triggers by mistake too often, press the gear and raise “Trigger level”. Recording only keeps values, never images.
 
 If your character smiles too widely after calibration, or you want a different mouth shape, go to “Faces → Live expressions” and change “Amount” or choose another “Shape”.
 
@@ -54,12 +54,13 @@ If your character smiles too widely after calibration, or you want a different m
 
 1. Under “Sound” in the “Live” tab, press “Scan”, choose your microphone and press “Turn mic on”.
 2. Go to “Calibrate → Voice lip sync calibration”, choose a language, press the button to calibrate its vowels and say them as shown. Without this, your voice only controls how far the mouth opens.
+3. To change the shape of a single vowel, go to “Faces → Speaking → Vowel shapes” and choose a “Shape” or change the “Amount”.
 
 ## 4. Capture in OBS
 
 1. In the “Live” tab, press “Start output”.
 2. In OBS, add a “Game Capture” source, set the mode to “Capture specific window”, choose KonekebaOutput as the window and tick “Allow Transparency”.
-3. Switch the framing with “Full body”, “Half body” and “Close-up”. Once you have chosen one, you can also drag or scroll in the output window to fine-tune it, then press “Save angle”.
+3. Switch the framing with “Full body”, “Half body” and “Close-up”. Once you have chosen one, you can also drag or scroll in the output window to fine-tune it, then press “Save angle”. Press the gear beside it to rename them or add up to five more.
 
 Don't press “■ Stop” while you stream. When you step away, press “Hide character” at the top right, and press the button again to show the character when you are back. Hiding the character does not turn off the microphone.
 
@@ -67,15 +68,15 @@ Don't press “■ Stop” while you stream. When you step away, press “Hide c
 
 | Tab | Features |
 |---|---|
-| Closet | Switch characters and outfits, add clothes, turn accessories on and off, prevent clipping, adjust the shape of the body and parts, change colors and materials, adjust physics |
-| Faces | Adjust live expressions, jelly eyes and the mouth while speaking. Switch expressions by hand, with hotkeys, or automatically from your own face |
-| Motion | Range and smoothing of the head and arms, breathing, standing and sitting poses, closing the eyes when you are away, importing FBX motions |
+| Closet | Switch characters and outfits, add clothes, place hair and props, turn them on and off, prevent clipping, adjust the shape of the body and objects, change colors and materials, adjust physics |
+| Faces | Adjust live expressions, automatic blinking, closing the eyes when you are away, jelly eyes and the mouth while speaking. Switch expressions by hand, with hotkeys, or automatically from your own face |
+| Motion | Range and smoothing of the head and arms, breathing, standing and sitting poses, importing FBX motions |
 | Calibrate | Calibrate expressions, gaze and voice lip sync |
-| Settings | Language, extra model support, hotkeys |
+| Settings | Language, extra model support |
 
 ### Adjust physics
 
-In “Closet → Adjust → Physics”, you can adjust how hair, animal ears, tails and skirts sway. Each outfit keeps its own settings. To move hair with your hands, turn on “Hands can touch”.
+In “Closet → Physics”, you can adjust how hair, animal ears, tails and skirts sway. Each outfit keeps its own settings. To move hair with your hands, turn on “Hands can touch”.
 
 - Prefabs and VRM files keep the physics settings of the model's author. The movement may differ slightly from other apps.
 - Parts without physics settings, including those of an FBX, are filled in from their bone names and marked “Auto” or “Partly auto”. If the result doesn't look right, turn off “Fill in missing physics”.
@@ -85,13 +86,13 @@ In “Closet → Adjust → Physics”, you can adjust how hair, animal ears, ta
 
 | Problem | What to do |
 |---|---|
-| The character is pink | A shader is missing, usually lilToon. See “2. Add your character” |
+| The Prefab is pink, or “Closet” says a material “can't be displayed” | A shader is missing, usually lilToon. See “2. Add your character” |
 | The character is still pink after installing lilToon | Check that `package.json` is directly inside `Packages/jp.lilxyzw.liltoon`, not in another folder within it |
 | VRM files still don't work after installing UniVRM | Check that you downloaded the file for VRM 0.x, and use the tested version |
 | Nothing happens when you drag in a model | Press “▶︎ Get started” first |
 | A message says the model isn't set to Humanoid | Set the rig as described in “2. Add your character”, then drag the model in again |
-| An FBX has wrong colors or materials | Use the Prefab if there is one, or change the materials in “Closet → Adjust” |
-| The tracking or output program can't be installed | Close the output window and press “Try again”. If it still fails, check your antivirus |
+| An FBX has wrong colors or materials | Use the Prefab if there is one, or change the materials in “Closet → Materials” |
+| The Control Panel says that the tracking or output program can't be installed | Press “■ Stop” and close the output window, then press “Try again” next to the message. If a program goes missing later, go to “Settings” and press “Check and repair programs” |
 | Tracking doesn't start, or there is no camera picture | Close other programs that use the camera, such as Discord, browsers and the “Video Capture Device” in OBS. If it still fails, plug the camera in again, or stop tracking, press the gear beside the camera in “Live”, and turn on “Use device default” |
 | OBS shows nothing | Check that the Control Panel says “Output On”, then choose the window again. If it says “No window”, press “Show output window” |
 | OBS shows the character of another project | Don't output from several projects at the same time. Stop the output of the other project |

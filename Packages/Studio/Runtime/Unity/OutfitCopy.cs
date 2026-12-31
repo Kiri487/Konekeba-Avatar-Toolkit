@@ -7,6 +7,10 @@ namespace Studio.Validation
 {
     public partial class AvatarPreview
     {
+        // What stands beside the character is no part of it, nor is a prop that was put away or could not be loaded.
+        public bool IsTaken(Garment garment) => !garment.IsBeside && Clothes?.Has(garment.Key) == true &&
+            !(IsProp(garment) && (garment.off || PropProblem(garment) != null));
+
         // Puts the worn outfit on a plain copy of the same Prefab, by the same rules as the preview.
         // fill copies the components of the clothes, given where each of their objects went.
         // save turns a material that was made for the preview into a file.
@@ -26,8 +30,9 @@ namespace Studio.Validation
                 foreach (int i in way) twin = twin.GetChild(i);
                 return twin;
             }
-            var clothes = worn.Outfit.garments.Count > 0 ? new GarmentFit(Twin, copy, worn.Outfit.garments) : null;
-            clothes?.Fill(fill);
+            var taken = worn.Outfit.garments.FindAll(IsTaken);
+            var clothes = taken.Count > 0 ? new GarmentFit(Twin, copy, taken) : null;
+            clothes?.Fill(fill, Clothes);
             var parts = new ModelParts(copy, clothes?.Labels);
             parts.Apply(worn.Outfit.parts, worn.Outfit.Off);
             var shapes = new BodyShapes(parts);

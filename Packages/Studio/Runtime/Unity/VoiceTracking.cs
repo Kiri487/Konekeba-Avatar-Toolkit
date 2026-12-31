@@ -30,7 +30,7 @@ namespace Studio.Validation
             if (Voice.Vowels.Set == set) return;
             vowelNotice = null;
             Voice.Vowels.Use(set, store?.LoadVowels(set));
-            RememberVoice(Voice.State == VoiceState.Live ? Voice.Device : daily.mic);
+            RememberVoice();
         }
 
         bool useVowels = true;
@@ -43,7 +43,7 @@ namespace Studio.Validation
             {
                 if (useVowels == value) return;
                 useVowels = value;
-                RememberVoice(Voice.State == VoiceState.Live ? Voice.Device : daily.mic);
+                RememberVoice();
             }
         }
 
@@ -98,11 +98,25 @@ namespace Studio.Validation
             Mouth.Strength = savedStrength;
         }
 
-        void RememberStrength()
+        bool RememberStrength()
         {
-            if (store == null || string.IsNullOrEmpty(strengthModel) || Mouth.Strength == savedStrength) return;
-            savedStrength = Mouth.Strength;
-            if (!store.SaveVoiceStrength(strengthModel, savedStrength)) PreferencesNotSaved = true;
+            if (store == null || string.IsNullOrEmpty(strengthModel) || Mouth.Strength == savedStrength) return true;
+            float now = Mouth.Strength;
+            if (store.SaveVoiceStrength(strengthModel, now)) savedStrength = now;
+            else PreferencesNotSaved = true;
+            return Mouth.Strength == savedStrength;
+        }
+
+        // The sliders. Written once they rest.
+        bool voiceDue;
+        public void SetVoiceGate(float value) { Voice.Meter.Gate = value; VoiceLater(); }
+        public void SetVoiceMix(float value) { Mouth.Mix = value; VoiceLater(); }
+        public void SetVoiceStrength(float value) { Mouth.Strength = value; VoiceLater(); }
+
+        void VoiceLater()
+        {
+            voiceDue = true;
+            SaveLater();
         }
 
         protected virtual IVoiceFeed OpenVoice(string device) => MicInput.Open(device);
@@ -135,9 +149,8 @@ namespace Studio.Validation
         public void SetMouthMode(MouthMode mode)
         {
             if ((uint)mode > (uint)MouthMode.Voice) return;
-            var current = Voice;
             Mouth.Mode = mode;
-            RememberVoice(current.State == VoiceState.Live ? current.Device : daily.mic);
+            RememberVoice();
         }
 
         void TickVoice()
@@ -158,13 +171,15 @@ namespace Studio.Validation
             var vowels = voice?.Vowels;
             return Mouth.Tick(motion.Output, motion.State == FaceState.Live, voice?.Meter.Level ?? 0,
                 voice?.State == VoiceState.Live, rule.enabled ? rule.limit : 0, dt,
-                useVowels && vowels?.Profile != null ? vowels.Shape : (VowelShape?)null, motion.Profile.rules);
+                useVowels && vowels?.Profile != null ? vowels.Shape : (VowelShape?)null, motion.Profile.rules, TrackingFace.Rig.Map.HasMid);
         }
+
+        void RememberVoice() => RememberVoice(Voice.State == VoiceState.Live ? Voice.Device : daily.mic);
 
         void RememberVoice(string device)
         {
-            RememberStrength();
-            if (store == null || (daily.mic == device && daily.voiceGate == voice.Meter.Gate &&
+            bool strength = RememberStrength();
+            if (store == null || (!PreferencesNotSaved && daily.mic == device && daily.voiceGate == voice.Meter.Gate &&
                 daily.mouth == Mouth.Mode && daily.voiceMix == Mouth.Mix &&
                 daily.vowelsOff == !useVowels &&
                 daily.language == voice.Vowels.Set.Id)) return;
@@ -174,7 +189,7 @@ namespace Studio.Validation
             daily.voiceMix = Mouth.Mix;
             daily.vowelsOff = !useVowels;
             daily.language = voice.Vowels.Set.Id;
-            PreferencesNotSaved = !store.SaveDaily(daily);
+            PreferencesNotSaved = !store.SaveDaily(daily) || !strength;
         }
     }
 }

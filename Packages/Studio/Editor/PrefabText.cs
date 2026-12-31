@@ -16,6 +16,28 @@ namespace Studio.Validation
         public static string Script(string block) =>
             Regex.Match(block, @"(?m)^  m_Script: \{fileID: -?\d+,\s+guid: (\w+)").Groups[1].Value;
 
+        // The Prefabs inside this one, with the text that says what is different about them.
+        public static IEnumerable<(long instance, string source, string text)> Nested(string yaml)
+        {
+            foreach (Match m in Regex.Matches(yaml, @"(?ms)^--- !u!1001 &(-?\d+)\n(.*?)(?=^--- |\z)"))
+            {
+                var text = m.Groups[2].Value;
+                yield return (long.Parse(m.Groups[1].Value), Regex.Match(text, @"(?m)^  m_SourcePrefab: " + Reference).Groups[2].Value, text);
+            }
+        }
+
+        // The components taken out, and the changed values: path, value and reference are groups 3 to 5.
+        public static (HashSet<long> removed, ILookup<long, Match> changes) Overrides(string text, string source)
+        {
+            var removed = new HashSet<long>(Regex.Matches(
+                    Regex.Match(text, @"(?m)^    m_RemovedComponents:\n((?:    - .*\n(?:      .*\n)*)+)").Groups[1].Value, Reference)
+                .Cast<Match>().Select(r => long.Parse(r.Groups[1].Value)));
+            var changes = Regex.Matches(text, @"(?m)^    - target: " + Reference +
+                    @"\n      propertyPath: (.*)\n      value: ?(.*)\n      objectReference: (\{[^}]*\})").Cast<Match>()
+                .Where(c => c.Groups[2].Value == source).ToLookup(c => long.Parse(c.Groups[1].Value));
+            return (removed, changes);
+        }
+
         // All of them including nested Prefabs and variant bases, numbered as in the given file.
         // failed counts changes of outer Prefabs that could not be written into the text.
         public static List<(long id, string text)> Missing(string path, ref int failed)
@@ -23,19 +45,11 @@ namespace Studio.Validation
             var result = new List<(long, string)>();
             if (!path.EndsWith(".prefab", StringComparison.OrdinalIgnoreCase) || !File.Exists(path)) return result;
             var yaml = File.ReadAllText(path).Replace("\r", "");
-            foreach (Match m in Regex.Matches(yaml, @"(?ms)^--- !u!1001 &(-?\d+)\n(.*?)(?=^--- |\z)"))
+            foreach (var (instance, source, text) in Nested(yaml))
             {
-                long instance = long.Parse(m.Groups[1].Value);
-                var text = m.Groups[2].Value;
-                var source = Regex.Match(text, @"(?m)^  m_SourcePrefab: " + Reference).Groups[2].Value;
                 var inner = Missing(AssetDatabase.GUIDToAssetPath(source), ref failed);
                 if (inner.Count == 0) continue;
-                var removed = new HashSet<long>(Regex.Matches(
-                        Regex.Match(text, @"(?m)^    m_RemovedComponents:\n((?:    - .*\n(?:      .*\n)*)+)").Groups[1].Value, Reference)
-                    .Cast<Match>().Select(r => long.Parse(r.Groups[1].Value)));
-                var changes = Regex.Matches(text, @"(?m)^    - target: " + Reference +
-                        @"\n      propertyPath: (.*)\n      value: ?(.*)\n      objectReference: (\{[^}]*\})").Cast<Match>()
-                    .Where(c => c.Groups[2].Value == source).ToLookup(c => long.Parse(c.Groups[1].Value));
+                var (removed, changes) = Overrides(text, source);
                 foreach (var (id, block) in inner)
                 {
                     if (removed.Contains(id)) continue;

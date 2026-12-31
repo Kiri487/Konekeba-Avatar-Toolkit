@@ -77,7 +77,7 @@ python Tools/Package/build.py ../Builds/Package
 
 Commit your changes first. The second step stops at files in `Packages` that are not committed and when the files of the output window differ from `Tools/Package/player.txt`, so that nothing private gets into the package.
 
-The result is `../Builds/Package/Konekeba.unitypackage`, with the hash of every file in `Konekeba.files.txt`. Keep the folder `../Builds`, because the second step looks for the output window in `../Builds/OutputWindow`.
+The result is `../Builds/Package/Konekeba-<version>.unitypackage`, with the hash of every file in `Konekeba.files.txt`. Keep the folder `../Builds`, because the second step looks for the output window in `../Builds/OutputWindow`.
 
 To check it, import it into a new empty project. The Control Panel should open without errors in the Console.
 

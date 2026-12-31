@@ -139,13 +139,13 @@ namespace Studio.Validation.Tests
         [Test]
         public void MicrophoneChoicesNeverSubstituteAnotherDevice()
         {
-            MicInput.Choices(new[] { "A", "B" }, "", out string pick);
+            FaceSession.DeviceChoices(new[] { "A", "B" }, "", out string pick);
             Assert.IsNull(pick);
-            MicInput.Choices(new[] { "A" }, "", out pick);
+            FaceSession.DeviceChoices(new[] { "A" }, "", out pick);
             Assert.AreEqual("A", pick);
-            MicInput.Choices(new[] { "A" }, "B", out pick);
+            FaceSession.DeviceChoices(new[] { "A" }, "B", out pick);
             Assert.IsNull(pick);
-            var choices = MicInput.Choices(new[] { "A", "A", "B", " " }, "B", out pick);
+            var choices = FaceSession.DeviceChoices(new[] { "A", "A", "B", " " }, "B", out pick);
             Assert.AreEqual("B", pick);
             CollectionAssert.AreEqual(new[] { "B" }, choices);
         }
@@ -227,7 +227,7 @@ namespace Studio.Validation.Tests
                 Assert.False(preview.StartVoice(" "));
                 // While it is off, the mouth settings lead to it. In percent there.
                 Assert.AreEqual(DisplayStyle.Flex, root.Q("speech-mic").style.display.value);
-                Assert.AreEqual("鏡頭與麥克風都未開啟。", root.Q("speech-mic").Q<Label>().text);
+                Assert.AreEqual("攝影機與麥克風都未開啟。", root.Q("speech-mic").Q<Label>().text);
                 Assert.AreEqual(DisplayStyle.Flex, root.Q("vowel-go").style.display.value, "Not calibrated");
                 Assert.AreEqual(Visibility.Visible, root.Q("voice-strength").Q(className: "unity-base-slider__text-field").resolvedStyle.visibility);
                 using (var submit = NavigationSubmitEvent.GetPooled())
@@ -274,9 +274,13 @@ namespace Studio.Validation.Tests
                 Assert.AreEqual("ja", store.LoadDaily().language);
                 Assert.AreEqual(1, opens);
                 Assert.True(preview.StartVowels());
-                root.Q<Slider>("voice-strength").value = 1.5f;
+                root.Q<Slider>("voice-strength").value = 150;
                 root.Q<Slider>("mic-gate").value = -40;
                 Assert.AreEqual(-40, preview.Voice.Meter.Gate);
+                // Kept once the sliders rest, with the microphone still open.
+                end = Time.realtimeSinceStartupAsDouble + .8;
+                while (Time.realtimeSinceStartupAsDouble < end) yield return null;
+                Assert.AreEqual((-40f, 1.5f), (store.LoadDaily().voiceGate, store.LoadVoiceStrength("first", 0)));
 
                 var session = preview.TrackingFace;
                 preview.SelectSource(1);
@@ -331,6 +335,23 @@ namespace Studio.Validation.Tests
                 Assert.AreEqual("重新開啟", Toggle().text);
                 Assert.False(preview.Voice.Active);
                 Assert.AreEqual(3, opens, "Never opened again without a click");
+
+                // What could not be written is tried again by itself.
+                var locks = Array.ConvertAll(Directory.GetFiles(dir, "*.json"), f => new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.None));
+                try
+                {
+                    Assert.Greater(locks.Length, 1);
+                    preview.SetVoiceGate(-45);
+                    preview.SetVoiceStrength(1.3f);
+                    end = Time.realtimeSinceStartupAsDouble + 3;
+                    while (!preview.PreferencesNotSaved && Time.realtimeSinceStartupAsDouble < end) yield return null;
+                    Assert.True(preview.PreferencesNotSaved);
+                }
+                finally { foreach (var item in locks) item.Dispose(); }
+                end = Time.realtimeSinceStartupAsDouble + 8;
+                while (preview.PreferencesNotSaved && Time.realtimeSinceStartupAsDouble < end) yield return null;
+                Assert.False(preview.PreferencesNotSaved);
+                Assert.AreEqual((-45f, 1.3f), (store.LoadDaily().voiceGate, store.LoadVoiceStrength("second", 0)));
             }
             finally
             {

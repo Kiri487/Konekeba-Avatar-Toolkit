@@ -8,36 +8,38 @@ namespace Studio.Validation
 {
     public sealed partial class FaceMap
     {
-        bool[] vroidInputs;
-        Dictionary<string, Shape> vroid;
+        // Shapes of a whole mouth or brow, by the part they stand for, and the channels that are mixed into them.
+        // VRoid has all of them. Other models only have the vowels.
+        bool[] mixedInputs;
+        Dictionary<string, Shape[]> mixed;
 
         void BindVroid(Shape[] shapes, Dictionary<(SkinnedMeshRenderer, int), int> owners, HashSet<C> unsupported,
             ICollection<Renderer> visible)
         {
-            // Match one face per instance. Never combine parts from different renderers.
-            var faces = shapes.Where(s => visible.Contains(s.Renderer))
-                .GroupBy(s => s.Renderer).Where(g => g.Any(s => s.Name == "Fcl_MTH_A") &&
-                    g.Any(s => s.Name == "Fcl_EYE_Close")).ToArray();
-            if (faces.Length != 1) return;
-            var face = faces[0].ToLookup(s => s.Name);
-            vroidInputs = new bool[FaceMotion.Size];
-            vroid = new Dictionary<string, Shape>();
+            // Needs a mesh with a whole face of this kind. Others, such as teeth, follow it.
+            var shown = shapes.Where(s => visible.Contains(s.Renderer)).ToArray();
+            var faces = shown
+                .GroupBy(s => s.Renderer).Where(g => g.Any(s => Canon(s.Name) == "fclmtha") &&
+                    g.Any(s => Canon(s.Name) == "fcleyeclose")).ToArray();
+            if (faces.Length == 0) return;
+            var face = shown.ToLookup(s => Canon(s.Name));
+            mixedInputs = new bool[FaceMotion.Size];
+            mixed = new Dictionary<string, Shape[]>();
 
             void Bind(string part, params C[] inputs)
             {
-                var group = face["Fcl_" + part];
-                if (group.Count() != 1) return;
-                var shape = group.First();
-                if (owners.ContainsKey((shape.Renderer, shape.Index)) || shape.Target <= shape.Initial) return;
+                var group = face[Canon("Fcl_" + part)].ToArray();
+                if (group.Length == 0 || !ExpressionBinding.OnePerMesh(group) ||
+                    group.Any(s => owners.ContainsKey((s.Renderer, s.Index)) || s.Target <= s.Initial)) return;
                 foreach (var c in inputs)
                 {
                     int i = (int)c;
                     if (!unsupported.Contains(c)) continue;
-                    vroid[part] = shape;
+                    mixed[part] = group;
                     shared[i] = inputs.Length == 2;
-                    if (vroidInputs[i]) { Labels[i] += " / " + part; continue; }
-                    vroidInputs[i] = true;
-                    Labels[i] = "Approx. VRoid " + part;
+                    if (mixedInputs[i]) { Labels[i] = Labels[i].And(" / " + part); continue; }
+                    mixedInputs[i] = true;
+                    Labels[i] = Mapping.To("VRoid " + part, true);
                     Mapped++;
                 }
             }
@@ -46,7 +48,6 @@ namespace Studio.Validation
             Bind("MTH_U", C.MouthPucker);
             Bind("MTH_O", C.MouthFunnel);
             Bind("MTH_I", C.MouthStretchLeft, C.MouthStretchRight);
-            Bind("MTH_E", C.MouthStretchLeft, C.MouthStretchRight);
             Bind("MTH_Fun", C.MouthSmileLeft, C.MouthSmileRight);
             Bind("MTH_Sorrow", C.MouthFrownLeft, C.MouthFrownRight);
             Bind("BRW_Angry", C.BrowDownLeft, C.BrowDownRight);
@@ -60,53 +61,35 @@ namespace Studio.Validation
             {
                 int l = (int)left, r = (int)right;
                 if (!shared[l] || targets[l] == null) return;
-                var shape = targets[l][0];
-                if (shape.Renderer != faces[0].Key || !shape.Name.StartsWith("Fcl_MTH_")) return;
-                vroid[part] = shape;
-                vroidInputs[l] = vroidInputs[r] = true;
+                if (!targets[l].All(s => faces.Any(f => f.Key == s.Renderer) && Canon(s.Name).StartsWith("fclmth"))) return;
+                mixed[part] = targets[l];
+                mixedInputs[l] = mixedInputs[r] = true;
                 targets[l] = targets[r] = null;
             }
             Replace("MTH_Fun", C.MouthSmileLeft, C.MouthSmileRight);
             Replace("MTH_Sorrow", C.MouthFrownLeft, C.MouthFrownRight);
-            if (vroid.ContainsKey("MTH_A") && unsupported.Contains(C.MouthClose))
+            if (mixed.ContainsKey("MTH_A") && unsupported.Contains(C.MouthClose))
             {
-                vroidInputs[(int)C.MouthClose] = true;
-                Labels[(int)C.MouthClose] = "VRoid vowel attenuation";
+                mixedInputs[(int)C.MouthClose] = true;
+                Labels[(int)C.MouthClose] = MapState.JawOnly;
                 Mapped++;
             }
         }
 
-        float Input(C c) => vroidInputs[(int)c] ? Mathf.Clamp01(Applied[(int)c]) : 0;
+        float Input(C c) => mixedInputs[(int)c] ? Mathf.Clamp01(Applied[(int)c]) : 0;
         float Pair(C left, C right) => (Input(left) + Input(right)) * .5f;
 
         void Part(string name, float weight)
         {
-            if (vroid.TryGetValue(name, out var shape))
+            if (!mixed.TryGetValue(name, out var group)) return;
+            foreach (var shape in group)
                 writes[(shape.Renderer, shape.Index)] = Mathf.Lerp(shape.Initial, shape.Target, weight);
         }
 
-        void MixVroid(float mid, float midTrust)
+        void MixShapes(float mid, float midTrust)
         {
-            // Round lips take priority over horizontal stretch.
-            float jaw = Input(C.JawOpen);
-            float u = Input(C.MouthPucker), o = Input(C.MouthFunnel);
-            float round = Mathf.Max(u, o);
-            float stretch = Pair(C.MouthStretchLeft, C.MouthStretchRight);
-            float spread = stretch * (1 - round);
-            // The camera cannot tell I from E, so it guesses from the jaw. Voice can.
-            float e = Mathf.Lerp(Mathf.InverseLerp(.15f, .65f, jaw), mid, midTrust);
-            if (!vroid.ContainsKey("MTH_E")) e = 0;
-            else if (!vroid.ContainsKey("MTH_I")) e = 1;
-            float open = 1 - Input(C.MouthClose);
-            float scale = open * round / Mathf.Max(.0001f, u + o);
-            Part("MTH_U", u * scale);
-            Part("MTH_O", o * scale);
-            Part("MTH_I", open * spread * (1 - e));
-            Part("MTH_E", open * spread * e);
-            float a = open * jaw * (1 - round - spread);
-            Part("MTH_A", a);
+            float remaining = MixVowels(mid, midTrust);
             float mood = Pair(C.MouthSmileLeft, C.MouthSmileRight) - Pair(C.MouthFrownLeft, C.MouthFrownRight);
-            float remaining = 1 - (round + spread) * open - a;
             Part("MTH_Fun", Mathf.Max(0, mood) * remaining);
             Part("MTH_Sorrow", Mathf.Max(0, -mood) * remaining);
 

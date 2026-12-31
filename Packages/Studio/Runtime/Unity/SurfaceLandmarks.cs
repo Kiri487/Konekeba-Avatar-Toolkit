@@ -72,12 +72,9 @@ namespace Studio.Validation
         public float CheekSpread = 1, FaceLift, ShoulderSpread, ShoulderLift;
         public bool FaceReady => face[0].Valid;
         public bool ShoulderReady(bool left) => shoulders[left ? 0 : 1].Valid;
-        public bool TipReady(bool left) => tips[left ? 0 : 1,1].Valid;
         public bool HandReady(bool left) => surfaces[left ? 0 : 1,0].Valid;
         public bool PalmsReady => palms[0].Valid && palms[1].Valid;
         public Vector3 Palm(bool left) => palms[left ? 0 : 1].Position;
-
-        public bool TryTip(bool left, out Vector3 position) => TryTip(left,1,out position);
 
         public bool TryTip(bool left, int finger, out Vector3 position)
         {

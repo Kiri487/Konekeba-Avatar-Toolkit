@@ -22,6 +22,16 @@ namespace Studio.Validation
 
         internal static List<MaterialChange> Copy(IEnumerable<MaterialChange> from) => from.Select(m => m.Copy()).ToList();
 
+        // What an object shows when all of them were changed and it was changed alone as well. Null when neither was.
+        internal static MaterialChange Over(MaterialChange whole, MaterialChange own)
+        {
+            if (whole == null || own == null) return (own ?? whole)?.Copy();
+            var result = own.Copy();
+            if (own.material == "") result.material = whole.material;
+            if (own.material == "" && own.image == "") result.image = whole.image;
+            return result;
+        }
+
         internal static bool Same(List<MaterialChange> a, List<MaterialChange> b) => a.Count == b.Count &&
             a.All(m => b.Exists(o => (o.key, o.part, o.material, o.image, o.color.on, o.color.Id) == (m.key, m.part, m.material, m.image, m.color.on, m.color.Id)));
 
@@ -52,7 +62,9 @@ namespace Studio.Validation
     {
         internal readonly List<(ModelPart part, Renderer renderer, int index)> Places = new List<(ModelPart, Renderer, int)>();
         internal readonly List<ModelPart> Users = new List<ModelPart>();
+        // Props have materials of their own, so the key says which prop it is. The source is the material without that.
         public string Key { get; internal set; }
+        public string Source { get; internal set; }
         public string Name => Original.name;
         public Material Original { get; internal set; }
         public IReadOnlyList<ModelPart> Parts => Users;
@@ -75,9 +87,11 @@ namespace Studio.Validation
 
         public ModelMaterials(ModelParts parts)
         {
-            var found = new Dictionary<Material, MaterialSlot>();
+            var found = new Dictionary<(Material, string), MaterialSlot>();
             var keys = new HashSet<string>();
             foreach (var part in parts.Items)
+            {
+                string prop = part.Garment != null && AvatarPreview.IsProp(part.Garment) ? Garment.Prefix(part.Garment.Key) : "";
                 foreach (var renderer in part.Renderers)
                 {
                     var materials = renderer.sharedMaterials;
@@ -85,20 +99,21 @@ namespace Studio.Validation
                     {
                         var material = materials[i];
                         if (!material) continue;
-                        if (!found.TryGetValue(material, out var slot))
+                        if (!found.TryGetValue((material, prop), out var slot))
                         {
                             // Materials inside a VRM have no file of their own, only a name.
                             var key = AvatarPreview.MaterialKey?.Invoke(material);
                             if (string.IsNullOrEmpty(key)) key = "name:" + material.name;
-                            var plain = key;
+                            var plain = key = prop + key;
                             for (int n = 2; !keys.Add(key); n++) key = plain + "#" + n;
-                            found.Add(material, slot = new MaterialSlot { Key = key, Original = material });
+                            found.Add((material, prop), slot = new MaterialSlot { Key = key, Source = key.Substring(prop.Length), Original = material });
                             items.Add(slot);
                         }
                         slot.Places.Add((part, renderer, i));
                         if (!slot.Users.Contains(part)) slot.Users.Add(part);
                     }
                 }
+            }
             foreach (var slot in items) slot.Personal = IsPersonal(slot);
         }
 
@@ -155,9 +170,34 @@ namespace Studio.Validation
             return result;
         }
 
+        // What the renderers had before a material was only looked at.
+        readonly Dictionary<Renderer, Material[]> covered = new Dictionary<Renderer, Material[]>();
+
+        // Lies on top until the next one, and changes nothing that is kept.
+        internal void Try(MaterialSlot slot, Func<ModelPart, bool> here, Material material)
+        {
+            Uncover();
+            foreach (var places in slot.Places.Where(p => p.renderer && here(p.part)).GroupBy(p => p.renderer))
+            {
+                var materials = places.Key.sharedMaterials;
+                covered.Add(places.Key, (Material[])materials.Clone());
+                foreach (var place in places)
+                    if (place.index < materials.Length) materials[place.index] = material;
+                places.Key.sharedMaterials = materials;
+            }
+        }
+
+        internal void Uncover()
+        {
+            foreach (var pair in covered)
+                if (pair.Key) pair.Key.sharedMaterials = pair.Value;
+            covered.Clear();
+        }
+
         // Anything not listed returns to the material of the model.
         internal void Apply(Character character, Outfit outfit)
         {
+            Uncover();
             Missing = 0;
             shown.Clear();
             var next = new Dictionary<string, Material>();
@@ -191,7 +231,7 @@ namespace Studio.Validation
                 foreach (var change in new[] { whole, own })
                 {
                     if (change == null || change.material == "") continue;
-                    var other = change.material == slot.Key ? slot.Original : AvatarPreview.OpenMaterial?.Invoke(change.material);
+                    var other = change.material == slot.Source ? slot.Original : AvatarPreview.OpenMaterial?.Invoke(change.material);
                     if (ModelParts.Usable(other)) (material, id) = (other, change.material);
                     else lost.Add(change);
                 }
@@ -238,6 +278,7 @@ namespace Studio.Validation
         // Another project needs the materials made here as files.
         internal void Store(Func<string, Material, Material> save)
         {
+            Uncover();
             var files = made.ToDictionary(p => p.Value, p => save(p.Key, p.Value));
             foreach (var renderer in items.SelectMany(s => s.Places).Select(p => p.renderer).Distinct())
                 renderer.sharedMaterials = renderer.sharedMaterials.Select(m => m && files.TryGetValue(m, out var file) ? file : m).ToArray();
@@ -268,20 +309,55 @@ namespace Studio.Validation
         public MaterialChange ChosenMaterial(MaterialSlot slot, ModelPart part = null) => !Has(slot, part) ? null :
             ModelMaterials.ListOf(slot, worn.Character, worn.Outfit).Find(m => m.key == slot.Key && m.part == (part?.Key ?? ""));
 
+        // For all objects, those that were changed alone get it as well.
         // A chosen material brings its own picture, so an earlier one goes.
         public bool SetMaterial(MaterialSlot slot, ModelPart part, string material)
         {
             if (!Has(slot, part) || string.IsNullOrEmpty(material)) return false;
-            if (part == null && material == slot.Key) return ResetMaterial(slot, null, MaterialAspect.Material);
-            if (material != slot.Key && !ModelParts.Usable(OpenMaterial?.Invoke(material))) return false;
+            if (material != slot.Source && !ModelParts.Usable(OpenMaterial?.Invoke(material))) return false;
+            if (part == null)
+            {
+                OwnList(slot).RemoveAll(m => m.key == slot.Key);
+                if (material == slot.Source)
+                {
+                    MaterialsChanged();
+                    return true;
+                }
+            }
             return Change(slot, part, change => (change.material, change.image, change.color) = (material, "", new Recolor()));
+        }
+
+        // Shows a material where choosing it would put it, only to look at it. Without one, everything is back.
+        public void TryMaterial(MaterialSlot slot = null, ModelPart part = null, string material = null)
+        {
+            if (Materials == null) return;
+            var other = string.IsNullOrEmpty(material) || !Has(slot, part) ? null :
+                material == slot.Source ? slot.Original : OpenMaterial?.Invoke(material);
+            if (!other || !ModelParts.Usable(other)) { Materials.Uncover(); return; }
+            Materials.Try(slot, p => part == null || p == part, other);
         }
 
         public bool SetImage(MaterialSlot slot, ModelPart part, string image)
         {
             if (!Has(slot, part) || !Wardrobe.ValidId(image) || !OpenImage?.Invoke(image) ||
                 ModelMaterials.MainPicture(Materials.Shown(slot, part)) == null) return false;
-            return Change(slot, part, change => (change.image, change.color) = (image, new Recolor()));
+            void Write(MaterialChange change) => (change.image, change.color) = (image, new Recolor());
+            if (part == null) ChangeAlone(slot, own =>
+            {
+                // A material that shows no picture stays as it is.
+                var user = slot.Users.FirstOrDefault(p => p.Key == own.part);
+                if (user != null && ModelMaterials.MainPicture(Materials.Shown(slot, user)) != null) Write(own);
+            }, own => own.material == "");
+            return Change(slot, part, Write);
+        }
+
+        // What was chosen for single objects, before the same goes to all of them. Without anything of its own left, one follows the others.
+        void ChangeAlone(MaterialSlot slot, Action<MaterialChange> write, Func<MaterialChange, bool> follows)
+        {
+            var list = OwnList(slot);
+            bool Alone(MaterialChange m) => m.key == slot.Key && m.part != "";
+            list.RemoveAll(m => Alone(m) && follows(m));
+            foreach (var own in list.Where(Alone)) write(own);
         }
 
         public bool CanRecolor(MaterialSlot slot, ModelPart part)
@@ -301,7 +377,10 @@ namespace Studio.Validation
             if (color?.Valid() != true || !CanRecolor(slot, part)) return false;
             color = color.Copy();
             color.on = !color.Plain || part != null && ChosenMaterial(slot)?.color.Id.Length > 0;
-            if (!color.on && ChosenMaterial(slot, part) == null) return true;
+            // Only looks. Asking for the list of this outfit alone would already part it from the others.
+            bool alone = part == null && ModelMaterials.ListOf(slot, worn.Character, worn.Outfit).Exists(m => m.key == slot.Key && m.part != "");
+            if (alone) ChangeAlone(slot, own => own.color = color.Copy(), own => own.material == "" && own.image == "");
+            if (!color.on && !alone && ChosenMaterial(slot, part) == null) return true;
             return Change(slot, part, change => change.color = color, true);
         }
 
@@ -323,8 +402,8 @@ namespace Studio.Validation
                 {
                     if (own == null) list.Add(own = new MaterialChange { key = slot.Key, part = part.Key, color = whole.color.Copy() });
                     if (aspect == MaterialAspect.Color) own.color = new Recolor { on = true };
-                    else if (aspect == MaterialAspect.Material) own.material = slot.Key;
-                    else if (own.material == "") own.material = whole.material != "" ? whole.material : slot.Key;
+                    else if (aspect == MaterialAspect.Material) own.material = slot.Source;
+                    else if (own.material == "") own.material = whole.material != "" ? whole.material : slot.Source;
                 }
             }
             list.RemoveAll(m => m.key == slot.Key && m.Empty);
@@ -358,7 +437,7 @@ namespace Studio.Validation
         public bool OthersDiffer(MaterialSlot slot) => Has(slot, null) && slot.Personal && worn.Character.outfits.Exists(o =>
             o != worn.Outfit && !ModelMaterials.SameLook(slot, worn.Character, worn.Outfit, worn.Character, o));
 
-        // Every outfit gets the look of the worn one, and so do outfits that are added later.
+        // Hair, eyes and skin only. Every outfit gets the look of the worn one, and so do outfits that are added later.
         public void ShareMaterial(MaterialSlot slot, bool later = false)
         {
             if (!Has(slot, null)) return;
@@ -373,7 +452,6 @@ namespace Studio.Validation
                 outfit.ownMaterials.Remove(slot.Key);
             }
             character.places.RemoveAll(p => p.key == slot.Key);
-            if (!slot.Personal) character.places.Add(new PartState { key = slot.Key, shown = true });
             MaterialsChanged(later);
         }
 
@@ -400,7 +478,9 @@ namespace Studio.Validation
             Put(character.materials, memory.Shared);
             character.places.RemoveAll(x => x.key == slot.Key);
             if (memory.Place is bool shown) character.places.Add(new PartState { key = slot.Key, shown = shown });
-            foreach (var (outfit, changes, own) in memory.Outfits)
+            // Other outfits only change together with this one for hair, eyes and skin. Something else may have
+            // been put on them meanwhile, with a look of its own.
+            foreach (var (outfit, changes, own) in memory.Outfits.Where(o => slot.Personal || o.outfit == worn.Outfit))
             {
                 Put(outfit.materials, changes);
                 outfit.ownMaterials.Remove(slot.Key);

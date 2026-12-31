@@ -13,25 +13,22 @@ namespace Studio.Validation
         Label faceState;
         Button faceRecord, faceForget;
         VisualElement faceTuning, faceLevel, faceLimit;
-        Slider faceSense;
+        UnitSlider faceSense;
 
         // Ticks the recognition of one expression, right on its line. Without a recording, a button leads there.
         void FaceMark(VisualElement line, string id, Expression expression, VisualElement slot)
         {
             var cell = Add(line, "face-mark");
-            var on = new Toggle { name = id };
-            on.RegisterValueChangedCallback(e =>
+            var on = TickBox(cell, "", id, used =>
             {
-                e.StopPropagation();
-                if (Dressing) preview.SetRecognized(expression, e.newValue);
+                if (Dressing) preview.SetRecognized(expression, used);
                 OnInspectorUpdate();
             });
-            cell.Add(on);
             var record = ActionButton(cell, T("錄製"), id + "-record", () =>
             {
                 if (!Dressing) return;
                 if (editing != expression) Unfold(expression, slot);
-                pages[5].schedule.Execute(() => { if (editing == expression) pages[5].ScrollTo(faceRecord); }).ExecuteLater(100);
+                pages[ExpressionPage].schedule.Execute(() => { if (editing == expression) pages[ExpressionPage].ScrollTo(faceRecord); }).ExecuteLater(100);
                 OnInspectorUpdate();
             });
             record.tooltip = T("錄製表情後，做出相同表情會自動觸發。");
@@ -50,15 +47,13 @@ namespace Studio.Validation
             meter.tooltip = T("目前表情的相似度，超過直線即觸發。");
             faceLevel = Add(meter, "level");
             faceLimit = Add(meter, "mark");
-            faceSense = new Slider(T("靈敏度"), 0, 1) { name = "face-sense", tooltip = T("越高越容易觸發，也越容易誤判。") };
-            faceSense.AddToClassList("shape");
-            faceSense.SetValueWithoutNotify(expression.sample.sense);
-            faceSense.RegisterValueChangedCallback(e =>
+            // Moves the same way as the line above it.
+            faceSense = new UnitSlider(T("觸發門檻（%）"), "face-sense", 0, 1, v =>
             {
-                e.StopPropagation();
-                if (Dressing) preview.SetSense(expression, e.newValue);
+                if (Dressing) preview.SetTrigger(expression, v);
                 RefreshRecognition();
-            });
+            }) { tooltip = T("相似度超過此值即觸發。\n不易觸發時調低，經常誤判時調高。") };
+            faceSense.Show(expression.sample.Enter);
             faceTuning.Add(faceSense);
             var actions = Add(panel, "material-actions");
             faceRecord = ActionButton(actions, "", "face-record", () =>
@@ -70,8 +65,12 @@ namespace Studio.Validation
             });
             faceForget = ActionButton(actions, T("刪除錄製"), "face-forget", () =>
             {
-                if (Dressing) preview.ForgetFace(expression);
-                RefreshRecognition();
+                if (!Dressing) return;
+                Ask(F("刪除「{0}」的錄製？\n需要重新錄製才能自動觸發，無法復原。", expression.name), T("刪除錄製"), () =>
+                {
+                    if (Dressing) preview.ForgetFace(expression);
+                    RefreshRecognition();
+                });
             });
         }
 
@@ -81,8 +80,8 @@ namespace Studio.Validation
             foreach (var (expression, on, record) in faceMarks)
             {
                 bool has = expression.sample.Recorded;
-                on.style.display = has ? DisplayStyle.Flex : DisplayStyle.None;
-                record.style.display = has ? DisplayStyle.None : DisplayStyle.Flex;
+                Display(on, has);
+                Display(record, !has);
                 on.SetValueWithoutNotify(has && !expression.sample.off);
                 on.tooltip = on.value ? T("臉部表情自動辨識：啟用\n停用後會保留錄製") : T("臉部表情自動辨識：停用");
             }
@@ -91,13 +90,13 @@ namespace Studio.Validation
             faceRecord.text = busy ? T("取消") : recorded ? T("重新錄製") : T("錄製我的表情");
             faceRecord.SetEnabled(busy || preview.SeesFace);
             faceRecord.EnableInClassList("live", busy);
-            faceForget.style.display = recorded && !busy ? DisplayStyle.Flex : DisplayStyle.None;
-            faceTuning.style.display = recorded && !busy ? DisplayStyle.Flex : DisplayStyle.None;
+            Display(faceForget, recorded && !busy);
+            Display(faceTuning, recorded && !busy);
             float likeness = preview.Likeness(editing);
             faceLevel.style.width = Length.Percent(100 * likeness);
             faceLevel.EnableInClassList("live", likeness >= editing.sample.Enter);
             faceLimit.style.left = Length.Percent(100 * editing.sample.Enter);
-            faceSense.SetValueWithoutNotify(editing.sample.sense);
+            faceSense.Show(editing.sample.Enter);
             faceState.EnableInClassList("busy", busy);
             faceState.text = RecognitionState(recorded);
         }

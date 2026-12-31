@@ -135,15 +135,6 @@ namespace Studio.Validation
             }
         }
 
-        // Keep the previous choice or the only device. Never substitute silently.
-        public static List<string> Choices(string[] names, string previous, out string selected)
-        {
-            var choices = names.Where(n => !string.IsNullOrWhiteSpace(n) && names.Count(x => x == n) == 1).ToList();
-            selected = !string.IsNullOrEmpty(previous) ? (choices.Contains(previous) ? previous : null) :
-                choices.Count == 1 ? choices[0] : null;
-            return choices;
-        }
-
         internal static IVoiceFeed Open(string device)
         {
 #if STUDIO_WEBCAM

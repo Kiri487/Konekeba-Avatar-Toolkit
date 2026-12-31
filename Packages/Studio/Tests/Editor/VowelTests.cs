@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using NUnit.Framework;
 using UnityEngine;
 using C = Studio.FaceChannel;
@@ -266,6 +267,32 @@ namespace Studio.Validation.Tests
             Run(true, 100);
             Run(false, 100, 0);
             CollectionAssert.AreEqual(face, mouth.Output);
+        }
+
+        [Test]
+        public void AmountsOfTheVowelsAlsoCountForVoice()
+        {
+            float Heard(int vowel, C channel, float gain, bool hasE = false)
+            {
+                var rules = new FaceProfile().rules;
+                rules[(int)channel].gain = gain;
+                var mouth = new MouthMixer { Mode = MouthMode.Voice };
+                for (int i = 0; i < 100; i++) mouth.Tick(new float[FaceMotion.Size], true, 1, true, 1, .02f, Set.Shapes[vowel], rules, hasE);
+                return mouth.Output[(int)channel];
+            }
+            int Most(Func<VowelShape, float> of) => Enumerable.Range(0, Set.Count).OrderByDescending(v => of(Set.Shapes[v])).First();
+            foreach (var (vowel, channel) in new[] { (Most(s => s.Jaw), C.JawOpen), (Most(s => s.Pucker), C.MouthPucker),
+                (Most(s => s.Funnel), C.MouthFunnel), (Most(s => s.Stretch - s.Mid), C.MouthStretchLeft) })
+            {
+                float full = Heard(vowel, channel, 1);
+                Assert.Greater(full, .2f, channel.ToString());
+                Assert.Zero(Heard(vowel, channel, 0), channel.ToString());
+                Assert.AreEqual(full / 2, Heard(vowel, channel, .5f), .001f, channel.ToString());
+            }
+            // An E with a shape of its own has its own amount, so that of I leaves it alone.
+            int e = Most(s => s.Mid);
+            Assert.Zero(Heard(e, C.MouthStretchLeft, 0));
+            Assert.AreEqual(Set.Shapes[e].Mid, Heard(e, C.MouthStretchLeft, 0, true), .01f);
         }
 
         [Test]

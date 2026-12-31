@@ -79,7 +79,7 @@ namespace Studio.Validation
             {
                 Debug.LogException(e);
                 problem = e is InvalidDataException ? "安裝檔不完整，請重新匯入 Konekeba.unitypackage。" :
-                    "無法安裝追蹤或輸出程式，詳見 Console。請關閉輸出視窗後按「重試」。";
+                    "無法安裝追蹤或輸出程式，詳見 Console。請先按「■ 停止使用」並關閉輸出視窗，再按「重試」。";
                 return false;
             }
         }

@@ -1,4 +1,4 @@
-"""Builds Konekeba.unitypackage outside the repository.
+"""Builds Konekeba-<version>.unitypackage outside the repository.
 
 Usage: python Tools/Package/build.py <work folder>
 
@@ -8,6 +8,7 @@ import argparse
 import gzip
 import hashlib
 import io
+import json
 from pathlib import Path
 import re
 import subprocess
@@ -29,6 +30,17 @@ PROGRAMS_GUID = "32d4e77174684474bea6d2a99c884847"
 READMES = {"README.md": "2af9d00ce9d34611b9676af382ba0d80", "README.zh-TW.md": "ed39a3c67f024622ae3c73a0f391a984",
            "README.ja.md": "7362ec3ccdac404e93a401cfd959ade1"}
 LICENSE_GUID = "32d7278853384eb89857da53207c5dbe"
+# Source files of 0.1.0 that no longer exist. Importing a package deletes nothing, so an update would leave the old
+# ones beside the new code. An empty file takes the place of each.
+RETIRED = {
+    "Runtime/Unity/ContinuousMapping.cs": "aee707ab86b4482d9a63f71e83ea4a50",
+    "Runtime/Unity/NearHeadMapping.cs": "15c9a2e0b6da41aa8beb02e50db51d8d",
+    "Runtime/Unity/SpatialMapping.cs": "7d21e267bd2a44a5a7980c7231506559",
+    "Runtime/Unity/SpatialCalibration.cs": "5e5f1c666e0344f3b09313b611a00a13",
+    "Runtime/Unity/IndexProjection.cs": "c7d5b304d55c40c4b3b32b9c10742e2f",
+    "Runtime/Unity/WristSpacing.cs": "19f6faa92429457f86a1371af8f63287",
+    "Runtime/Core/FrameLane.cs": "73324bcaf151ff8469120b68de717193",
+}
 STAMP = (2026, 1, 1, 0, 0, 0)
 
 
@@ -42,15 +54,27 @@ PLAYER = Path(__file__).with_name("player.txt")
 
 
 def only_committed():
-    """Stops at files in the package folders that are not part of the last commit, ignored ones included."""
+    """Stops at files that go into the package and are not part of the last commit, ignored ones included."""
     def git(*args):
         return subprocess.run(["git", "-C", str(REPO), *args], capture_output=True, text=True, encoding="utf-8")
     top = git("rev-parse", "--show-toplevel")
     if top.returncode or Path(top.stdout.strip()).resolve() != REPO:
         raise SystemExit("Not a Git repository, so the files cannot be checked: " + str(REPO))
     state = git("status", "--porcelain", "--ignored", "--untracked-files=all", "--", "Packages", "Tools/Package", "LICENSE", *READMES)
-    if state.returncode or state.stdout.strip():
-        raise SystemExit("Commit or remove these files first:\n" + (state.stdout.rstrip() or state.stderr))
+    # Python leaves ignored files beside the sources of the programs.
+    source = git("status", "--porcelain", "--untracked-files=all", "--", "Tools/FaceWorker", "Tools/OutputWindow")
+    if state.returncode or source.returncode or state.stdout.strip() or source.stdout.strip():
+        raise SystemExit("Commit or remove these files first:\n" +
+                         ((state.stdout + source.stdout).rstrip() or state.stderr + source.stderr))
+
+
+def version():
+    """The version that both own packages state. It becomes part of the file name."""
+    stated = {json.loads((REPO / "Packages" / n / "package.json").read_text(encoding="utf-8"))["version"]
+              for n in ("Studio", "Studio.VrmProbe")}
+    if len(stated) != 1:
+        raise SystemExit("The packages state different versions: " + ", ".join(sorted(stated)))
+    return stated.pop()
 
 
 def programs(work, player, klak):
@@ -96,6 +120,12 @@ def sources(work):
             inside = path.relative_to(base).as_posix()
             if path.is_file() and not inside.startswith("Tests"):
                 files[f"Packages/{name}/{inside}"] = path.read_bytes()
+    for name, guid in RETIRED.items():
+        name = "Packages/com.kiri487.konekeba/" + name
+        if name in files:
+            raise SystemExit("Listed as gone but still here: " + name)
+        files[name] = b"// Empty on purpose. It replaces a file of an earlier version.\n"
+        files[name + ".meta"] = f"fileFormatVersion: 2\nguid: {guid}\n".encode()
     klak = prepare.fetch(work / "klak.tgz", KLAK, KLAK_SHA256)
     with tarfile.open(fileobj=io.BytesIO(klak)) as t:
         for item in t.getmembers():
@@ -138,15 +168,16 @@ def write(files, target):
 
 def build(work):
     only_committed()
+    target = work / f"Konekeba-{version()}.unitypackage"
     work.mkdir(parents=True, exist_ok=True)
     files = sources(work)
     archive = "Packages/com.kiri487.konekeba/Programs.zip"
     files[archive] = programs(work, work.parent / "OutputWindow/Player",
                               files["Packages/jp.keijiro.klak.spout/Plugin/KlakSpout.dll"])
     files[archive + ".meta"] = f"fileFormatVersion: 2\nguid: {PROGRAMS_GUID}\n".encode()
-    # The pages for users, without the part for developers.
+    # The pages for users.
     for name, guid in READMES.items():
-        guide = (REPO / name).read_text(encoding="utf-8").split("\n## 開發文件")[0].strip() + "\n"
+        guide = (REPO / name).read_text(encoding="utf-8").strip() + "\n"
         guide = guide.replace("](LICENSE)", "](LICENSE.md)").replace("](Packages/Studio/", "](")
         guide = guide.replace("](CONTRIBUTING.md)", "](https://github.com/Kiri487/Konekeba-Avatar-Toolkit/blob/main/CONTRIBUTING.md)")
         files["Packages/com.kiri487.konekeba/" + name] = guide.encode()
@@ -156,7 +187,6 @@ def build(work):
     for name in files:
         if re.search(r"\.(fbx|vrm|prefab|png|jpg|anim|unity)(\.meta)?$", name, re.I):
             raise SystemExit("A model, picture or scene does not belong here: " + name)
-    target = work / "Konekeba.unitypackage"
     count = write(files, target)
     listing = [f"{hashlib.sha256(files[n]).hexdigest()}  {n}" for n in sorted(files) if not n.endswith(".meta")]
     (work / "Konekeba.files.txt").write_text("\n".join(listing) + "\n", encoding="utf-8")

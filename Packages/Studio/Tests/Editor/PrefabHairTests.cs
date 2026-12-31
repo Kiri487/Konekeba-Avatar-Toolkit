@@ -293,6 +293,12 @@ MonoBehaviour:
                 var id = ((77 ^ long.Parse(instance)) & long.MaxValue).ToString();
                 Assert.AreEqual(held, Turn(Edit(top, t => t)), .1f);
                 Assert.AreEqual(fast, Turn(Edit(top, t => Change(t, middle, id, "pull", "1"))), .1f);
+                // What was read is kept, but a change in the innermost file is noticed through all levels.
+                var inner = System.IO.File.ReadAllText(folder + "/part.prefab");
+                Edit(folder + "/part.prefab", t => t.Replace("  m_Enabled: 1\n  m_Script: {fileID: 1661641543", "  m_Enabled: 0\n  m_Script: {fileID: 1661641543"));
+                Assert.AreEqual(-1, Turn(UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(top)));
+                Edit(folder + "/part.prefab", _ => inner);
+                Assert.AreEqual(fast, Turn(UnityEditor.AssetDatabase.LoadAssetAtPath<GameObject>(top)), .1f);
                 // Disabled or removed by an outer level.
                 var kept = System.IO.File.ReadAllText(path);
                 Assert.AreEqual(-1, Turn(Edit(path, t => Change(t, guid, "77", "m_Enabled", "0"))));

@@ -34,7 +34,8 @@ namespace Studio.Validation
                 WorkingDirectory = directory, UseShellExecute = false, CreateNoWindow = true,
                 RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true
             };
-            process = Process.Start(start);
+            try { process = Process.Start(start); }
+            catch (Exception ex) when (BlockedProgramException.Caused(ex)) { throw new BlockedProgramException(ex); }
             try
             {
                 process.ErrorDataReceived += (_, e) => Note(e.Data);
@@ -54,6 +55,8 @@ namespace Studio.Validation
                 Kill(null);
                 ClosePipes();
                 if (timedOut) throw new TimeoutException("Worker startup", ex);
+                // The program itself may run while its library is refused.
+                lock (notes) if (BlockedProgramException.Caused(ex, notes)) throw new BlockedProgramException(ex);
                 throw;
             }
         }
@@ -72,7 +75,15 @@ namespace Studio.Validation
         void Explain()
         {
             string code = "still running";
-            try { if (process.WaitForExit(300)) code = "exit code " + process.ExitCode; }
+            try
+            {
+                if (process.WaitForExit(300))
+                {
+                    // Without a limit it also waits for the last lines about the error.
+                    process.WaitForExit();
+                    code = "exit code " + process.ExitCode;
+                }
+            }
             catch (InvalidOperationException) { }
             catch (System.ComponentModel.Win32Exception) { }
             lock (notes) Debug.LogWarning($"StudioFace {(hand ? "hand" : body ? "pose" : "face")}: " +

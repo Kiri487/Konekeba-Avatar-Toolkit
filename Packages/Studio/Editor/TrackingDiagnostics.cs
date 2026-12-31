@@ -54,7 +54,7 @@ namespace Studio.Validation
             var torso = Text(group, "", "description");
             var arms = Text(group, "", "mapping-state");
             var wire = new VisualElement { name = "skeleton" };
-            var mirrorPose = new Toggle { text = T("只鏡像骨架預覽"), name = "mirror-wire" };
+            var mirrorPose = new Toggle { text = T("僅鏡像骨架預覽"), name = "mirror-wire" };
             group.Add(wire);
             group.Add(mirrorPose);
             wire.generateVisualContent += context =>

@@ -30,14 +30,14 @@
     --alert: #b71c1c;
 }
 
-.studio .header, .studio .row, .studio .tabs {
+.studio .header, .studio .row, .studio .tabs, .studio .controls, .studio .title {
     flex-direction: row;
     align-items: center;
     flex-shrink: 0;
     justify-content: space-between;
 }
 
-.studio .header { padding: 12px 12px 10px 12px; }
+.studio .header { padding: 12px 12px 10px 12px; flex-wrap: wrap; }
 .studio .brand { font-size: 16px; -unity-font-style: bold; }
 .studio .mode {
     border-radius: 4px;
@@ -48,7 +48,6 @@
 }
 
 /* What is running, always one line below the title, so that no text moves the page. */
-.studio .header { flex-wrap: wrap; }
 .studio .status { flex-direction: row; width: 100%; height: 20px; margin-top: 4px; }
 .studio .header-actions { flex-direction: row; align-items: center; }
 .studio .header-actions > .command { height: 24px; min-height: 24px; margin: 0 0 0 8px; padding: 0 8px; font-size: 12px; }
@@ -81,7 +80,7 @@
     font-size: 13px;
 }
 
-.studio .tab:hover:enabled, .studio .tab:focus:enabled, .studio .action:hover:enabled { background-color: var(--surface); }
+.studio .tab:hover:enabled, .studio .tab:focus:enabled { background-color: var(--surface); }
 .studio .tab.selected {
     color: var(--accent);
     border-bottom-color: var(--accent);
@@ -105,12 +104,10 @@
     color: var(--accent);
 }
 .studio .arm-task { font-size: 26px; color: var(--ink); }
-.studio .arm-guide #arms-stop { min-width: 48px; min-height: 32px; font-size: 15px; }
+.studio .arm-guide #arms-stop { min-width: 48px; min-height: 32px; font-size: 14px; }
 /* The live page sets the measure. Every row keeps 3px above and below, so rows and titles are about 6px apart,
    with 11px above a line and 6px below it. A new row needs both sides, or it sticks to the one next to it. */
-.studio .shape, .studio .settings .unity-slider { margin-top: 3px; margin-bottom: 3px; }
-.studio .live-part > Toggle, .studio #rebound-enabled, .studio #outfit-fade, .studio #expression-keys-on,
-.studio #stance-keys-on, .studio #doze, .studio #hotkeys-on { margin-top: 3px; margin-bottom: 3px; }
+.studio .shape, .studio .tick-box, .studio .settings .unity-slider { margin-top: 3px; margin-bottom: 3px; }
 .studio .heading { margin: 14px 2px 3px 2px; font-size: 14px; -unity-font-style: bold; }
 .studio .summary { background-color: var(--surface); padding: 4px 10px; border-radius: 6px; }
 .studio .part {
@@ -190,27 +187,12 @@
 }
 
 .studio .guide .unity-foldout__text { color: var(--ink); font-size: 13px; }
-.studio .action {
-    margin: 10px 0 4px 0;
-    padding: 6px;
-    color: var(--accent);
-    background-color: var(--tint);
-    border-color: var(--accent);
-    border-radius: 5px;
-}
-
-.studio .controls {
-    flex-direction: row;
-    align-items: center;
-    flex-shrink: 0;
-    justify-content: space-between;
-}
-
 .studio .choice {
+    flex-direction: row;
     min-height: 28px;
     min-width: 0;
     flex-grow: 0;
-    margin: 3px 0;
+    margin: 2px 0;
 }
 .studio #model-row { margin-top: 6px; }
 .studio .choice .unity-base-field__label {
@@ -234,13 +216,11 @@
 }
 .studio #mirror { margin: 0 0 0 8px; flex-shrink: 0; }
 .studio #panel-language .unity-base-field__label { width: 66px; }
+.studio .accessory .choice .unity-base-field__label, .studio .question-body .choice .unity-base-field__label { width: 60px; }
 /* English and Japanese take more room for the same words. */
 .studio.wordy .choice .unity-base-field__label { width: 78px; }
 /* In line with the sliders below it. */
-.studio #mouth-mode .unity-base-field__label { width: 88px; }
-.studio.wordy #mouth-mode .unity-base-field__label { width: 108px; }
-.studio.wordy #mic-gate .unity-base-field__label, .studio.wordy #voice-mix .unity-base-field__label,
-.studio.wordy #voice-strength .unity-base-field__label { width: 108px; }
+.studio #mouth-mode .unity-base-field__label { width: 120px; }
 .studio.wordy .hotkey .unity-toggle { flex-basis: auto; flex-shrink: 1; min-width: 126px; }
 .studio.wordy .face-search .unity-base-field__label { width: 54px; }
 .studio.wordy #material-panel .shape .unity-base-field__label { width: 74px; }
@@ -259,6 +239,16 @@
 .studio #start, .studio #stop { min-height: 30px; min-width: 0; flex-grow: 1; flex-shrink: 1; flex-basis: 0; }
 .studio #stop { margin-left: 8px; }
 .studio #center { flex-grow: 1; }
+/* Lit in three ways. What was chosen: */
+.studio .choice > .command.live, .studio .switcher .command.live, .studio .places .command.live, .studio #shots .live,
+.studio .card.live, .studio .material-pick.live, .studio .face-choice.live, .studio .ik .active-pose {
+    color: var(--accent); background-color: var(--tint); border-color: var(--accent); -unity-font-style: bold;
+}
+/* What is unfolded or running. A gear has no frame, so it is filled instead. */
+.studio .command.tune.live, .studio .command.live-shape.live, .studio .command.find-shape.live,
+.studio .material-actions .command.live, .studio .title > .command.live { color: var(--accent); border-color: var(--accent); }
+/* What waits for a key. */
+.studio .key-row .command.live { color: var(--base); background-color: var(--accent); border-color: var(--accent); }
 /* The one thing to do next. */
 .studio .command.next { background-color: var(--accent); color: var(--base); -unity-font-style: bold; }
 .studio .command.next:hover:enabled, .studio .command.next:focus:enabled { border-color: var(--ink); }
@@ -266,41 +256,40 @@
 .studio #output-toggle, .studio #output-window { flex-grow: 1; flex-shrink: 1; min-width: 0; padding: 0 4px; }
 .studio #output-window { margin-left: 8px; }
 .studio #output-row { flex-wrap: wrap; }
-.studio #shots .command { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; padding: 0 2px; margin: 3px 0; }
-.studio #shots #shot-2, .studio #shots #shot-3, .studio #shots #shot-save { margin-left: 8px; }
+.studio #shots { flex-wrap: wrap; }
+.studio #shots .command { flex-grow: 1; flex-shrink: 1; flex-basis: auto; min-width: 40px; max-width: 100%; padding: 0 2px; margin: 3px 5px 3px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio .shot-end { flex-direction: row; flex-grow: 1; flex-shrink: 0; flex-basis: 100px; align-items: center; }
+.studio #shots #shot-save { flex-basis: 0; }
+/* As large as every other gear. */
+.studio #shots #shot-manage { flex-grow: 0; flex-shrink: 0; flex-basis: 20px; min-width: 20px; padding: 3px; margin: 0 2px; }
+.studio .shot-name { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; margin: 3px 0; }
 /* Blue is what is chosen, and solid the one thing to do next. What can be started again stays grey.
    A red frame takes the picture from the viewers, solid red ends everything. */
 .studio #output-toggle.live { border-color: var(--danger); color: var(--alert); -unity-font-style: bold; }
-/* Still red, because it keeps the focus after the output was started with it. */
+/* Still red below the pointer. */
 .studio #output-toggle.live:hover:enabled, .studio #output-toggle.live:focus:enabled { border-color: var(--alert); }
 /* Without a model, no number may look like one of its settings. */
 .studio.idle .unity-base-slider__text-field, .studio.idle .unity-base-slider__dragger, .studio.idle .unity-base-slider__dragger-border { visibility: hidden; }
 .studio .waiting, .studio.idle .model-only { display: none; }
 .studio.idle .waiting { display: flex; }
 .studio.idle .saved .unity-base-slider__text-field, .studio.idle .saved .unity-base-slider__dragger { visibility: visible; }
-.studio #shots .live { border-color: var(--accent); color: var(--accent); -unity-font-style: bold; }
 .studio .meter { height: 12px; min-height: 12px; margin: 6px 0; border-radius: 4px; overflow: hidden; background-color: var(--line); }
 .studio .controls .meter { flex-grow: 1; flex-basis: 0; margin: 0 2px 0 8px; }
 .studio .level { height: 100%; width: 0; background-color: var(--muted); }
 .studio .level.live { background-color: var(--accent); }
 .studio .mark { position: absolute; top: 0; bottom: 0; width: 2px; background-color: var(--ink); }
-.studio #mic-gate, .studio #voice-mix, .studio #voice-strength { min-width: 0; margin: 3px 0; }
-.studio #mic-gate .unity-base-field__label, .studio #voice-mix .unity-base-field__label,
-.studio #voice-strength .unity-base-field__label { min-width: 0; width: 88px; color: var(--muted); }
+.studio #mic-gate, .studio #voice-mix, .studio #voice-strength { min-width: 0; margin-left: 0; margin-right: 0; }
 .studio #face-capture { flex-grow: 1; }
 .studio #face-skip { margin-left: 8px; min-width: 48px; }
-.studio #face-capture, .studio #gaze-center {
-    background-color: var(--tint);
-    color: var(--accent);
-}
 .studio .settings { flex-shrink: 0; }
 .studio .settings .unity-slider { min-width: 0; margin-left: 0; margin-right: 0; }
 .studio .settings .unity-slider .unity-base-field__input { min-width: 0; }
 .studio .settings .unity-slider .unity-base-slider__text-field { min-width: 46px; }
 .studio .hotkey .unity-toggle { flex-grow: 1; flex-shrink: 0; flex-basis: 0; min-width: 96px; margin-left: 3px; margin-right: 0; }
-.studio .hotkey .command { flex-shrink: 1; min-width: 0; padding: 0 5px; margin-left: 4px; margin-right: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio .hotkey { min-height: 30px; }
+.studio .hotkey .key-row { flex-direction: row; flex-shrink: 0; margin-left: 4px; }
+.studio .hotkey .key-box { width: 88px; }
 .studio .hotkey .command.remove { flex-shrink: 0; margin: 0 4px 0 8px; }
-.studio .hotkey .live { background-color: var(--accent); color: var(--base); }
 /* Ticked while the face switches it on. Without a recording it is a word. */
 .studio .face-mark { width: 40px; margin: 0 0 0 8px; flex-shrink: 0; align-items: center; justify-content: center; }
 .studio .face-mark > Toggle { margin: 0; }
@@ -318,22 +307,19 @@
 .studio .option-row > .option-title { width: 62px; }
 .studio .option-row > .option { margin: 2px 10px 2px 0; }
 /* One of two, side by side as one control. */
-.studio .choice { flex-direction: row; margin: 2px 0; }
 .studio .choice > .command { width: 56px; height: 24px; min-height: 24px; margin: 0; padding: 0; font-size: 12px; color: var(--muted); }
 .studio .choice > #expression-press { border-top-right-radius: 0; border-bottom-right-radius: 0; }
 .studio .choice > #expression-hold { border-top-left-radius: 0; border-bottom-left-radius: 0; margin-left: -1px; }
-.studio .choice > .command.live { color: var(--accent); background-color: var(--tint); border-color: var(--accent); }
 .studio .recognition { margin-top: 8px; padding-top: 8px; border-top-width: 1px; border-top-color: var(--line); }
 .studio #face-state { margin: 4px 0; padding: 0; }
-.studio #face-state.busy { font-size: 15px; -unity-font-style: bold; color: var(--accent); }
-.studio #face-sense { margin: 3px 0; }
+.studio #face-state.busy { font-size: 14px; -unity-font-style: bold; color: var(--accent); }
+.studio #face-sense { margin-left: 0; margin-right: 0; }
 .studio .key-row .command.key-box {
     height: 24px; min-height: 24px; margin: 0; padding: 0 4px; font-size: 12px;
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap; -unity-text-align: middle-center;
 }
 .studio .key-row .command.unset { color: var(--accent); background-color: transparent; }
 .studio .key-row .command.idle { opacity: .45; }
-.studio .key-row .command.live { background-color: var(--accent); border-color: var(--accent); color: var(--base); }
 /* Expressions, one line each: picture, name, key, switch. The settings unfold below the line. */
 .studio .entry-titles { flex-direction: row; margin-top: 6px; margin-bottom: 4px; }
 .studio .entry-titles > Label { font-size: 14px; color: var(--muted); padding: 0; margin: 0; -unity-text-align: middle-center; }
@@ -347,7 +333,7 @@
     position: absolute; left: 0; right: 0; top: 0; bottom: 0; width: auto; height: auto; min-height: 0;
     padding: 4px; flex-direction: row; align-items: center;
 }
-.studio .entry .card.live { padding: 3px; border-color: var(--accent); }
+.studio .entry .card.live { padding: 3px; }
 .studio .entry .picture { width: 48px; height: 48px; flex-grow: 0; flex-shrink: 0; }
 .studio .entry .command.caption {
     position: relative; left: auto; right: auto; bottom: auto; margin: 0 8px 0 58px; padding: 0 5px; height: 24px;
@@ -384,21 +370,22 @@
 .studio .mapping-state { color: var(--muted); white-space: normal; margin-top: 3px; margin-bottom: 3px; }
 .studio .guide .description, .studio .settings > .description, .studio .live-part > .description, .studio .extra > .description { margin: 3px 0; padding: 0 4px; }
 .studio .ik .controls .command { flex-grow: 1; flex-basis: 0; margin: 3px 2px; }
-.studio #ik-Reset, .studio #simulate { background-color: var(--tint); color: var(--accent); }
-.studio .ik .active-pose { background-color: var(--accent); color: var(--base); }
 .studio #skeleton { height: 144px; overflow: hidden; background-color: #17232b; border-radius: 5px; }
-.studio .people, .studio .cards { flex-direction: row; flex-wrap: wrap; flex-shrink: 0; }
-.studio .people .live, .studio .cards .live { border-color: var(--accent); color: var(--accent); -unity-font-style: bold; }
-.studio .people, .studio .cards { min-height: 60px; border-radius: 6px; border-width: 1px; border-color: transparent; }
-.studio .people.drop, .studio .cards.drop { border-color: var(--accent); background-color: var(--tint); }
-.studio .slot { width: 98px; margin: 0 6px 6px 0; }
-.studio .card { width: 98px; height: 146px; margin: 0; padding: 3px; white-space: normal; }
+/* One row that moves sideways, with the card for adding beside it. Unfolded, all of them wrap. */
+.studio .card-row { flex-direction: row; flex-shrink: 0; min-height: 60px; border-radius: 6px; border-width: 1px; border-color: transparent; }
+.studio .card-row.drop { border-color: var(--accent); background-color: var(--tint); }
+.studio .strip { flex-grow: 0; flex-shrink: 0; }
+.studio .strip > .unity-scroller--horizontal { height: 8px; min-height: 8px; margin: 0 6px 4px 0; }
+.studio .strip > .unity-scroller--horizontal > .unity-repeat-button { display: none; }
+.studio .strip > .unity-scroller--horizontal > .unity-slider { margin: 0; height: 8px; }
+.studio .people, .studio .cards, .studio .props { flex-direction: row; flex-wrap: nowrap; flex-shrink: 0; }
+.studio .strip.all .people, .studio .strip.all .cards, .studio .strip.all .props { flex-wrap: wrap; }
+.studio .slot { width: 98px; flex-shrink: 0; margin: 0 6px 6px 0; }
+.studio .card { width: 98px; height: 146px; margin: 0; padding: 3px 3px 23px 3px; white-space: normal; }
 /* A square picture above the name. */
 .studio .card.person { height: 118px; }
-.studio .card.live { border-width: 2px; padding: 2px; }
+.studio .card.live { border-width: 2px; padding: 2px 2px 22px 2px; }
 .studio .picture { flex-grow: 1; flex-shrink: 1; min-height: 0; }
-.studio .card { padding-bottom: 23px; }
-.studio .card.live { padding-bottom: 22px; }
 .studio .card.empty { padding-bottom: 3px; }
 .studio .slot.dragged { opacity: .4; }
 .studio .card-mark { position: absolute; top: 0; bottom: 0; width: 2px; background-color: var(--accent); }
@@ -410,6 +397,15 @@
 }
 .studio .command.caption:hover:enabled, .studio .command.caption:focus:enabled { background-color: var(--line); }
 .studio .command.caption.live { color: var(--accent); -unity-font-style: bold; }
+/* Name and gear share the lower line, as in the list of expressions. */
+.studio .command.caption.beside-gear { right: 25px; }
+.studio .slot > .command.adjust { position: absolute; bottom: 3px; right: 4px; margin: 0; }
+/* Below the cards: the settings of one prop, and what is in the outfit. */
+.studio .content { margin-top: 10px; padding-top: 6px; border-top-width: 1px; border-top-color: var(--line); border-bottom-width: 0; }
+.studio .content > .unity-foldout__toggle .unity-foldout__text { font-size: 14px; -unity-font-style: bold; }
+.studio .content > .unity-foldout__content { margin-left: 0; }
+.studio .content > .pane-title { margin: 0; padding: 4px 4px 6px 4px; font-size: 14px; -unity-font-style: bold; white-space: normal; }
+.studio .content .heading { margin-top: 10px; font-size: 13px; }
 .studio .rename { margin: 0; }
 .studio .slot .rename { position: absolute; left: 2px; right: 2px; bottom: 2px; height: 22px; }
 .studio .command.empty { color: var(--muted); }
@@ -418,11 +414,13 @@
 .studio #model-row.stacked #characters { flex-basis: 100%; }
 .studio #model-row.stacked #outfits { margin-left: 0; flex-basis: 120px; }
 .studio .parts { flex-direction: row; flex-wrap: wrap; margin-left: -12px; }
-.studio .part-row { flex-direction: row; width: 50%; min-height: 26px; padding: 0 4px; border-radius: 4px; }
+/* Two halves are wider than the whole at some widths, once each is rounded to pixels. */
+.studio .part-row { flex-direction: row; width: 49.9%; min-height: 26px; padding: 0 4px; border-radius: 4px; }
 .studio .part-row:hover:enabled { background-color: var(--tint); }
 .studio .part-row .unity-toggle { flex-shrink: 1; min-width: 20px; margin: 0; }
 .studio .part-row .unity-toggle__input { flex-shrink: 1; min-width: 0; }
-.studio .part-row .unity-toggle__text { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* A name gives way to what is behind it. */
+.studio .part-row .unity-toggle__text, .studio .garment-title .unity-foldout__text, .studio .material-name { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* One line for each part, in the order of its author. */
 .studio .parts.single .part-row { width: 100%; }
 /* With sliders, in line with those of the other groups. */
@@ -432,12 +430,15 @@
 .studio .title-actions { position: absolute; top: 6px; right: 2px; flex-direction: row; }
 .studio .detail-title { flex-direction: row; align-items: center; justify-content: space-between; min-height: 26px; }
 .studio .detail-title > .description { margin: 3px 0; padding: 0 4px; flex-shrink: 1; }
-.studio .command.tune { position: absolute; top: 6px; right: 2px; margin: 0; min-height: 20px; padding: 1px 8px; font-size: 11px; }
+.studio .command.tune { position: absolute; top: 6px; right: 2px; margin: 0; min-height: 20px; padding: 1px 8px; font-size: 12px; }
 .studio .title-actions > .command.tune, .studio .detail-title > .command.tune { position: relative; top: auto; right: auto; margin-left: 8px; flex-shrink: 0; }
+.studio .title > .title-actions { top: 13px; }
+.studio .garment-title { margin-right: 68px; }
+.studio .garment > .title-actions { top: 4px; right: 0; height: 28px; align-items: center; padding: 0 4px 0 12px; }
+.studio .garment > .title-actions > .command.adjust { margin: 0; }
+.studio .guide .garment > .title-actions > .command.remove { margin: 0 0 0 12px; flex-shrink: 0; }
+.studio .accessory .switcher { margin: 6px 0 2px 0; }
 .studio .guide .whole { margin: 0 4px 0 0; flex-shrink: 0; }
-.studio .dressing { background-color: var(--surface); padding: 2px 10px 6px 10px; margin: 6px 0; border-radius: 6px; border-width: 1px; border-color: var(--accent); flex-shrink: 0; }
-.studio #dress-new { background-color: var(--accent); color: var(--base); -unity-font-style: bold; }
-.studio #dress-new, .studio #dress-same { flex-grow: 1; margin-left: 0; margin-right: 6px; }
 /* The same small round cross everywhere. Quiet until the pointer is on it. */
 .studio .command.remove {
     width: 20px; height: 20px; min-width: 20px; min-height: 20px;
@@ -451,9 +452,9 @@
 .studio .guide .command.remove { margin-left: auto; margin-right: 4px; }
 .studio .slot .command.remove { position: absolute; top: 5px; right: 5px; color: var(--ink); background-color: var(--surface); }
 /* Out of sight until the pointer is on the card or the heading. */
-.studio .slot .command.remove, .studio .garment-title .command.remove { opacity: 0; }
-.studio .slot:hover:enabled .command.remove, .studio .garment-title:hover:enabled .command.remove,
-.studio .slot .command.remove:focus:enabled, .studio .garment-title .command.remove:focus:enabled { opacity: 1; }
+.studio .slot .command.remove, .studio .garment > .title-actions .command.remove { opacity: 0; }
+.studio .slot:hover:enabled .command.remove, .studio .garment:hover:enabled > .title-actions > .command.remove,
+.studio .slot .command.remove:focus:enabled, .studio .garment > .title-actions .command.remove:focus:enabled { opacity: 1; }
 /* In the other corner than the cross. */
 .studio .slot .command.copy {
     position: absolute; top: 5px; left: 5px;
@@ -479,20 +480,25 @@
 }
 .studio .controls > .command.adjust { margin-left: 8px; }
 .studio .command.adjust:hover:enabled, .studio .command.adjust:focus:enabled { background-color: var(--line); }
-.studio .command.adjust.live { background-color: var(--accent); }
+.studio .command.adjust.live, .studio .command.adjust.live:hover:enabled, .studio .command.adjust.live:focus:enabled { background-color: var(--accent); }
 /* The tint has to be set back, or it stays after closing. */
-.studio .command.adjust Image { flex-grow: 1; --unity-image-tint-color: #ffffff; }
-.studio .command.adjust.live Image { --unity-image-tint-color: #1b2a30; }
+.studio .command.adjust Image { flex-grow: 1; --unity-image-tint-color: var(--ink); }
+.studio .command.adjust.live Image { --unity-image-tint-color: var(--base); }
 .studio .details { width: 100%; margin: 2px 0 8px 12px; padding: 0 8px 4px 8px; border-left-width: 2px; border-left-color: var(--accent); }
 .studio .details.device { width: auto; margin: 2px 0 6px 4px; }
 .studio .device > .description { margin: 2px 0; padding: 0; }
 .studio #device-defaults { margin: 3px 0; }
-.studio #expression-panel { width: auto; margin: 4px 0 8px 4px; }
+.studio #expression-panel, .studio .details.accessory { width: auto; margin: 4px 0 8px 4px; }
 .studio #expression-panel > .description { margin: 6px 0 2px 0; padding: 0; }
 .studio #expression-panel .parts { margin-left: 0; }
 .studio .option { margin: 4px 14px 4px 0; }
 .studio .details .parts { margin-left: -4px; }
-.studio .details .shape .unity-base-field__label { width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* The shapes of one part of the jelly eyes, below its slider. */
+.studio .jelly { margin: 0 0 10px 12px; padding-left: 8px; border-left-width: 1px; border-left-color: var(--line); }
+.studio .jelly > .command { margin: 2px 0 0 0; }
+.studio .jelly .face-row .shape .unity-base-field__label { width: 104px; }
+.studio .jelly .face-row > .jelly-name { flex-grow: 1; flex-shrink: 1; min-width: 0; margin: 3px 0; padding: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.studio .jelly .details { width: auto; margin: 6px 0 4px 0; }
 .studio .face-row { flex-direction: row; align-items: center; }
 .studio .face-row > .shape { flex-grow: 1; flex-shrink: 1; }
 .studio .face-row .shape .unity-base-field__label { width: 130px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -505,13 +511,14 @@
 .studio .live-part.first > .part { margin-top: 2px; border-top-width: 0; padding-top: 0; }
 .studio .live-part > .command.tune { top: 13px; }
 .studio .live-part.first > .command.tune { top: 0; }
+/* The fold around it already ends with a line. */
+.studio #vowel-shapes { border-bottom-width: 0; }
 .studio #panel-language { margin-top: 10px; }
 .studio .live-row { flex-direction: row; align-items: center; min-height: 30px; }
 .studio .live-row > .live-name { width: 80px; flex-shrink: 0; white-space: normal; margin: 0; padding: 0 4px 0 0; }
 .studio .live-row > .live-shape { width: 92px; flex-shrink: 0; margin: 2px 8px 2px 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio .live-row > .live-amount { flex-grow: 1; flex-shrink: 1; flex-basis: 0; min-width: 0; margin: 0; }
 .studio .live-row > .command.live-shape.unset { color: var(--muted); }
-.studio .live-row > .command.live-shape.live { border-color: var(--accent); color: var(--accent); }
 .studio #live-smooth { margin-left: 0; margin-right: 0; }
 .studio #live-more > .unity-foldout__content { margin-left: 0; }
 .studio .live-titles { min-height: 22px; }
@@ -523,19 +530,18 @@
 .studio .face-list { height: 240px; border-width: 1px; border-color: var(--line); border-radius: 4px; }
 .studio .face-choice { height: 24px; margin: 0; padding: 0 8px; border-width: 0; border-radius: 0; background-color: transparent; color: var(--ink); -unity-text-align: middle-left; }
 .studio .face-choice:hover:enabled { background-color: var(--tint); }
-.studio .face-choice.live { color: var(--accent); background-color: var(--tint); -unity-font-style: bold; }
 .studio .face-choice.face-heading { color: var(--accent); -unity-font-style: bold; opacity: 1; }
 .studio .material-row { flex-direction: row; padding: 6px 4px; border-radius: 4px; flex-shrink: 0; }
 .studio .material-row:hover:enabled { background-color: var(--tint); }
 .studio .material-picture { width: 48px; height: 48px; flex-shrink: 0; margin-right: 8px; border-radius: 4px; background-color: var(--surface); }
 .studio .material-large { width: 96px; height: 96px; margin: 4px 0; border-radius: 4px; background-color: var(--surface); }
 .studio .material-text { flex-grow: 1; flex-shrink: 1; min-width: 0; }
-.studio .material-name { flex-shrink: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio .material-now { font-size: 12px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .studio .material-actions { flex-direction: row; flex-wrap: wrap; }
 .studio .material-actions .command { margin: 2px 8px 2px 0; min-height: 24px; }
-.studio .material-actions .command.live { border-color: var(--accent); color: var(--accent); }
 .studio #material-panel { width: auto; }
+.studio .accessory .shape .unity-base-field__label { width: 96px; }
+.studio.wordy .accessory .shape .unity-base-field__label { width: 114px; }
 .studio #material-panel .shape { margin: 3px 0; }
 .studio #material-panel .shape .unity-base-field__label { width: 48px; margin: 0; padding-left: 2px; }
 .studio #material-panel .shape .unity-base-field__input { min-width: 0; flex-shrink: 1; }
@@ -544,30 +550,26 @@
 .studio .material-actions.restore, .studio #material-panel .material-actions.restore { margin-top: 12px; margin-bottom: 6px; }
 .studio #material-panel > .description { margin: 4px 0 2px 0; padding: 0; }
 .studio #material-panel > .unity-toggle, .studio #face-share { margin: 0 0 6px 0; }
-.studio #face-find.live, .studio #expression-find.live { border-color: var(--accent); color: var(--accent); }
 .studio .material-list { height: 340px; margin-bottom: 6px; border-width: 1px; border-color: var(--line); border-radius: 4px; }
 .studio .material-line { flex-direction: row; }
 .studio .material-pick { flex-basis: 0; flex-grow: 1; min-width: 0; height: 102px; margin: 3px; padding: 4px; }
-.studio .material-pick.live { border-color: var(--accent); }
 .studio .material-pick Image { width: 100%; height: 64px; }
-.studio .material-pick .material-name { font-size: 11px; -unity-text-align: middle-center; }
+.studio .material-pick .material-name { font-size: 12px; -unity-text-align: middle-center; }
 .studio .title > .heading { margin-bottom: 6px; }
 .studio #breath-title > .heading { margin-bottom: 3px; }
 .studio .title > .command.tune { top: 13px; }
-.studio .title { flex-direction: row; align-items: center; justify-content: space-between; flex-shrink: 0; }
-.studio .title > .command.live { border-color: var(--accent); color: var(--accent); }
 .studio .menu { position: absolute; min-width: 150px; max-width: 260px; max-height: 260px; padding: 4px; border-width: 1px; border-radius: 6px; border-color: var(--line); background-color: var(--surface); }
 .studio .menu .command { margin: 0; padding: 4px 8px; border-width: 0; background-color: transparent; -unity-text-align: middle-left; }
 .studio .menu .command:hover:enabled, .studio .menu .command:focus:enabled { background-color: var(--tint); }
 .studio .menu .menu-title { padding: 4px 8px; }
 .studio .switcher { flex-direction: row; flex-shrink: 0; margin: 12px 0 4px 0; padding: 2px; border-radius: 6px; background-color: var(--surface); }
-.studio .switcher .command { flex-grow: 1; flex-basis: 0; margin: 0; border-width: 0; background-color: transparent; color: var(--muted); }
-.studio .switcher .command.live { background-color: var(--tint); color: var(--accent); -unity-font-style: bold; }
+.studio .switcher .command { flex-grow: 1; flex-basis: auto; margin: 0; border-color: transparent; background-color: transparent; color: var(--muted); }
 
 .studio .question { position: absolute; left: 0; right: 0; top: 0; bottom: 0; padding: 12px; justify-content: center; align-items: center; background-color: rgba(0, 0, 0, .5); }
 .studio .question-box { width: 100%; max-width: 340px; max-height: 100%; padding: 12px 14px; border-width: 1px; border-radius: 8px; border-color: var(--line); background-color: var(--base); }
 .studio .question-title { flex-shrink: 0; white-space: normal; font-size: 14px; -unity-font-style: bold; }
 .studio .question-body { flex-shrink: 1; margin-top: 8px; }
+.studio .question-body .unity-toggle { margin: 4px 0; }
 .studio .question-text { white-space: normal; color: var(--muted); }
 .studio .question-actions { flex-direction: row; flex-shrink: 0; justify-content: flex-end; margin-top: 12px; }
 .studio .question-actions .command { min-width: 72px; margin: 0 0 0 8px; }

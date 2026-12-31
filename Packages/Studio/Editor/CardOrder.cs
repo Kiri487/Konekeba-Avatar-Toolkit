@@ -11,10 +11,12 @@ namespace Studio.Validation
 
         sealed class CardDrag
         {
-            public VisualElement Slot, Place, Mark;
+            public VisualElement Handle, Slot, Place, Mark;
             // Cards before the first one that can move stay where they are.
             public int Pointer, First, Count, From, To;
             public Action<int> Move;
+            public Vector2 Pointed;
+            public IVisualElementScheduledItem Slide;
         }
 
         CardDrag drag;
@@ -23,7 +25,9 @@ namespace Studio.Validation
         {
             place.RegisterCallback<PointerMoveEvent>(e =>
             {
-                if (drag?.Place == place) MarkPlace(place.WorldToLocal(e.position));
+                if (drag?.Place != place) return;
+                drag.Pointed = e.position;
+                MarkPlace(place.WorldToLocal(e.position));
             });
             place.RegisterCallback<PointerUpEvent>(e =>
             {
@@ -64,13 +68,24 @@ namespace Studio.Validation
                 mark.AddToClassList("card-mark");
                 mark.EnableInClassList("flat", place.ClassListContains("entries"));
                 slot.AddToClassList("dragged");
-                drag = new CardDrag { Slot = slot, Place = place, Mark = mark, Pointer = e.pointerId, First = place.IndexOf(slot) - index,
+                drag = new CardDrag { Handle = handle, Slot = slot, Place = place, Mark = mark, Pointer = e.pointerId, First = place.IndexOf(slot) - index,
                     Count = count, From = index, To = index, Move = move };
                 // Losing the pointer also cancels the click of the button.
                 handle.ReleasePointer(e.pointerId);
                 place.CapturePointer(e.pointerId);
                 handle.Focus();
+                drag.Pointed = e.position;
                 MarkPlace(place.WorldToLocal(e.position));
+                // Held at the edge of a row, a card reaches those that are out of sight.
+                var strip = place == people ? peopleStrip : place == cards ? cardStrip : null;
+                if (strip == null) return;
+                drag.Slide = place.schedule.Execute(() =>
+                {
+                    if (drag?.Place != place) return;
+                    var seen = place.GetFirstAncestorOfType<ScrollView>().contentViewport.worldBound;
+                    float x = drag.Pointed.x;
+                    if (x < seen.xMin + 16 ? strip.Slide(-12) : x > seen.xMax - 16 && strip.Slide(12)) MarkPlace(place.WorldToLocal(drag.Pointed));
+                }).Every(30);
             }, TrickleDown.TrickleDown);
         }
 
@@ -79,17 +94,23 @@ namespace Studio.Validation
         {
             var place = drag.Place;
             if (drag.Mark.ClassListContains("flat")) { MarkLine(point.y); return; }
-            float y = Mathf.Max(point.y, place[0].layout.yMin);
-            int to = drag.First, end = drag.First + drag.Count;
+            int to = drag.First, end = drag.First + drag.Count, last = -1;
             bool behind = false;
+            float y = float.NaN;
             for (; to < end; to++)
             {
+                // Folded away.
+                if (place[to].resolvedStyle.display == DisplayStyle.None) continue;
                 var card = place[to].layout;
+                if (last < 0) y = Mathf.Max(point.y, card.yMin);
                 if (y < card.yMin) { behind = true; break; }
                 if (y < card.yMax + place[to].resolvedStyle.marginBottom && point.x < card.center.x) break;
+                last = to;
             }
             behind |= to == end;
-            var near = place[behind ? to - 1 : to];
+            var near = place[behind ? last : to];
+            // Right behind the card before it, not behind those that are folded away.
+            if (last >= 0) to = last + 1;
             drag.To = to - drag.First;
             // Directly inside the wrapping list, the line would stretch the cards of all rows.
             if (drag.Mark.parent != near) near.Add(drag.Mark);
@@ -115,6 +136,9 @@ namespace Studio.Validation
             drag = null;
             done.Place.ReleasePointer(done.Pointer);
             done.Mark.RemoveFromHierarchy();
+            done.Slide?.Pause();
+            // It only had the focus for Escape.
+            done.Handle.Blur();
             done.Slot.RemoveFromClassList("dragged");
             // Taking the card out shifts everything behind it.
             int to = done.To > done.From ? done.To - 1 : done.To;

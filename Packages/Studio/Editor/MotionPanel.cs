@@ -21,7 +21,6 @@ namespace Studio.Validation
         List<(string name, MotionClip clip)> foundMotions;
         Toggle stanceKeysOn;
         Slider breathDepth, breathRate;
-        Toggle dozes;
 
         static string MotionHint => T("點選可切換。姿勢與呼吸依角色保存，按鍵與勾選由所有角色共用。");
         // In the order shown.
@@ -87,26 +86,18 @@ namespace Studio.Validation
             {
                 Breathing now = preview.Breathing, usual = new Breathing();
                 return now.depth != usual.depth || now.rate != usual.rate;
-            }, () =>
+            }, () => ConfirmSettings(F("將「{0}」恢復預設？\n目前的設定會被取代。", T("呼吸")), s =>
             {
                 var usual = new Breathing();
-                if (Dressing) preview.SetBreathing(usual.depth, usual.rate);
-                RefreshSettings();
+                preview.SetBreathing(usual.depth, usual.rate);
                 RefreshMotion(true);
-            });
+            }));
             Await(motionPage);
             var tells = Text(motionPage, T("手部追蹤時會暫停呼吸。"), "description");
             tells.name = "breath-hint";
             tells.AddToClassList("model-only");
             breathDepth = Breath(T("幅度（%）"), "breath-depth", 0, Breathing.MaxDepth, T("設為 0 可停用。"));
             breathRate = Breath(T("速度（次／分）"), "breath-rate", Breathing.MinRate, Breathing.MaxRate, T("放鬆時約為 12 到 18 次。"));
-            Text(motionPage, T("離席"), "heading");
-            Await(motionPage);
-            dozes = new Toggle { text = T("離席時閉眼"), name = "doze" };
-            dozes.AddToClassList("model-only");
-            dozes.tooltip = T("約 3 秒未偵測到臉部時會閉眼，說話或手入鏡時除外。");
-            dozes.RegisterValueChangedCallback(e => { if (Dressing) preview.SetDoze(e.newValue); });
-            motionPage.Add(dozes);
             TellMotion(null);
         }
 
@@ -128,7 +119,7 @@ namespace Studio.Validation
         void TellMotion(string text)
         {
             motionNotice.text = text ?? "";
-            motionNotice.style.display = string.IsNullOrEmpty(text) ? DisplayStyle.None : DisplayStyle.Flex;
+            Display(motionNotice, !string.IsNullOrEmpty(text));
         }
 
         void ImportMotion()
@@ -149,17 +140,18 @@ namespace Studio.Validation
                 catch (Exception e)
                 {
                     UnityEngine.Debug.LogException(e);
-                    TellMotion(T("無法匯入這個檔案，請查看 Console。"));
+                    TellMotion(T("無法匯入檔案，詳見 Console。"));
                 }
             }
             ShowFoundMotions();
             RefreshMotion(true);
         }
 
-        void AddMotion((string name, MotionClip clip) found)
+        bool AddMotion((string name, MotionClip clip) found)
         {
             var made = preview.AddMotion(found.name, found.clip);
             TellMotion(made == null ? T("動作檔無法保存，請檢查磁碟空間與資料夾權限。") : F("已加入「{0}」。姿勢或待機請勾選「循環」。", made.name));
+            return made != null;
         }
 
         // One button for each movement of the file.
@@ -176,8 +168,7 @@ namespace Studio.Validation
                 button = ActionButton(choices, found.name, "motion-choice-" + i, () =>
                 {
                     if (!Dressing) return;
-                    AddMotion(found);
-                    button.SetEnabled(false);
+                    if (AddMotion(found)) button.SetEnabled(false);
                     RefreshMotion(true);
                 });
             }
@@ -197,7 +188,7 @@ namespace Studio.Validation
             {
                 var entry = preview.Motions[i];
                 string id = "motion-" + i;
-                var line = Move(motionList, entry, id, entry.name, entry.name + T("\n點兩下改名"), () =>
+                var line = Move(motionList, entry, id, entry.name, entry.name + T("\n連點兩下改名"), () =>
                 {
                     if (!preview.Play(entry)) TellMotion(F("「{0}」的檔案遺失或損壞，請移除後重新匯入。", entry.name));
                 });
@@ -207,7 +198,7 @@ namespace Studio.Validation
                     if (e.clickCount != 2 || !Dressing) return;
                     Rename(line, id + "-field", entry.name, value => preview.Rename(entry, value));
                     renaming.PlaceInFront(name);
-                    name.style.display = DisplayStyle.None;
+                    Display(name, false);
                 });
                 RemoveButton(line, id + "-remove", F("移除動作「{0}」？\n所有角色都將無法使用，需重新匯入。", entry.name), null, () => preview.Remove(entry));
             }
@@ -229,23 +220,18 @@ namespace Studio.Validation
             line.Add(name);
             Toggle Tick(string part, string tip, Action<bool> write)
             {
-                var cell = Add(line, "tick");
-                var toggle = new Toggle { name = id + part, tooltip = tip };
-                toggle.RegisterValueChangedCallback(e =>
+                return TickBox(Add(line, "tick"), "", id + part, on =>
                 {
-                    e.StopPropagation();
-                    if (Dressing) write(e.newValue);
+                    if (Dressing) write(on);
                     RefreshMotion(true);
-                });
-                cell.Add(toggle);
-                return toggle;
+                }, tip);
             }
             var breath = Tick("-breath", BreathTip, on => preview.SetBreathes(slot, on));
             Toggle loop = null;
             // The poses of the program always last.
             if (slot.Motion != null) loop = Tick("-loop", LoopTip, on => preview.SetLoop(slot.Motion, on));
             else Add(line, "tick").pickingMode = PickingMode.Ignore;
-            var key = BuildKey(Add(line, "key-row"), id, slot, true);
+            var key = BuildKey(Add(line, "key-row"), id, slot);
             if (slot.Motion == null) Add(line, "entry-rest").pickingMode = PickingMode.Ignore;
             moves.Add((slot, card, name, breath, loop, key));
             return line;
@@ -273,20 +259,16 @@ namespace Studio.Validation
                 .Select(m => preview.HotkeyFor(m.slot).ToString()).ToArray();
             motionHint.text = (hotkeyNotice is (HotkeySlot about, string problem) && about.OfBody ? problem :
                 reading?.OfBody == true ? T("請按下按鍵，或按 Esc 取消。") :
-                taken.Length > 0 ? F("{0} 已被其他程式使用，請改鍵。", string.Join(T("、"), taken)) : MotionHint) + MotionProblems();
+                taken.Length > 0 ? F("{0} 已被其他程式使用，請更換按鍵。", string.Join(T("、"), taken)) : MotionHint) + MotionProblems();
         }
 
         Slider Breath(string title, string id, float low, float high, string tooltip)
         {
-            var slider = new Slider(title, low, high) { name = id, showInputField = true, tooltip = tooltip };
-            slider.AddToClassList("shape");
-            slider.AddToClassList("model-only");
-            slider.RegisterValueChangedCallback(e =>
+            var slider = PlainSlider(motionPage, title, id, low, high, value =>
             {
-                e.StopPropagation();
                 if (Dressing) preview.SetBreathing(breathDepth.value, breathRate.value);
-            });
-            motionPage.Add(slider);
+            }, tooltip);
+            slider.AddToClassList("model-only");
             return slider;
         }
 
@@ -318,7 +300,6 @@ namespace Studio.Validation
             var now = preview.Breathing;
             breathDepth.SetValueWithoutNotify(now.depth);
             breathRate.SetValueWithoutNotify(now.rate);
-            dozes.SetValueWithoutNotify(preview.Dozes);
         }
     }
 }

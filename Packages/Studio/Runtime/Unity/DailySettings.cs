@@ -21,9 +21,12 @@ namespace Studio.Validation
         public MouthMode mouth;
         public bool vowelsOff;
         public string language;
-        // OBS framing, 1 to 3. Zero when none was chosen.
-        public int shot;
-        public bool hairOff, hairHands, deviceDefaults, fadeOff;
+        // OBS framing. Zero when none was chosen.
+        public int shot, lastShot;
+        // Own names of the usual three, empty for the usual ones.
+        public string[] shotNames;
+        public ShotSlot[] moreShots;
+        public bool hairOff, hairHands, deviceDefaults, fadeOff, blinkOff;
         // Indices of the camera size and rate. Zero is 640x480 at 30 FPS.
         public int resolution, frameRate;
         // Seconds. Zero was never chosen, -1 switches at once.
@@ -48,13 +51,24 @@ namespace Studio.Validation
         internal bool Valid() => version == 1 && slot >= -1 &&
             (uint)mode <= (uint)TrackingMode.Full && device != null && device.Length <= 512 &&
             (device.Length == 0 || !string.IsNullOrWhiteSpace(device)) &&
-            VowelSet.Find(language).Id == language && shot >= 0 && shot <= AvatarPreview.ShotCount &&
+            VowelSet.Find(language).Id == language && shot >= 0 && ValidShots() &&
             (uint)resolution <= 2 && (uint)frameRate <= 1 && expressionFade >= -1 && expressionFade <= 1 && Hotkey.Valid(hotkeys) && noExpression.Valid() &&
             mic != null && mic.Length <= 512 && (mic.Length == 0 || !string.IsNullOrWhiteSpace(mic)) &&
             voiceGate >= VoiceMeter.MinGate && voiceGate <= VoiceMeter.MaxGate &&
             voiceMix >= MouthMixer.MinMix && voiceMix <= 1 && voiceStrength >= MouthMixer.MinStrength &&
             voiceStrength <= MouthMixer.MaxStrength && (uint)mouth <= (uint)MouthMode.Voice &&
             (prefabGuid == "" || Guid.TryParseExact(prefabGuid, "N", out _));
+
+        bool ValidShots()
+        {
+            var ids = new System.Collections.Generic.HashSet<int>();
+            for (int i = 1; i <= AvatarPreview.ShotCount; i++) ids.Add(i);
+            if (moreShots?.Length > AvatarPreview.MaxMoreShots) return false;
+            foreach (var slot in moreShots ?? Array.Empty<ShotSlot>())
+                if (slot == null || !ids.Add(slot.id) || slot.id < 1 || slot.id > lastShot || string.IsNullOrWhiteSpace(slot.name) ||
+                    slot.name.Length > AvatarPreview.MaxShotName || !slot.key.Valid() || !slot.view.Valid()) return false;
+            return shot == 0 || ids.Contains(shot);
+        }
     }
 
     public sealed partial class FaceStore
@@ -63,7 +77,7 @@ namespace Studio.Validation
 
         static DailySettings ReadDaily(string file, string id)
         {
-            if (new FileInfo(file).Length > 8192) throw new InvalidDataException();
+            if (new FileInfo(file).Length > 16384) throw new InvalidDataException();
             var json = File.ReadAllText(file);
             // Unity has no value to return for an empty file.
             if (string.IsNullOrWhiteSpace(json)) throw new InvalidDataException();

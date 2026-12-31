@@ -54,9 +54,10 @@ namespace Studio
             Math.Abs(target - value) < .001f ? target : value + (target - value) * (1 - (float)Math.Exp(-dt / time));
 
         // "limit" is the model's own jaw limit, zero when that rule is disabled.
-        // Without a shape, voice only opens the jaw. Rules bound the lips per model.
+        // Without a shape, voice only opens the jaw. Rules bound the lips per model, and their amounts count as for the camera.
+        // With a shape for E, the amount of the spread is that of I alone.
         public float[] Tick(float[] face, bool faceLive, float voiceLevel, bool voiceLive, float limit, float dt,
-            VowelShape? shape = null, FaceRule[] rules = null)
+            VowelShape? shape = null, FaceRule[] rules = null, bool hasE = false)
         {
             dt = Math.Max(0, Math.Min(.1f, dt));
             Array.Copy(face, Output, Output.Length);
@@ -69,7 +70,7 @@ namespace Studio
             if (!use && level == 0) share = 0;
             // Keep the last vowel while a lost device fades out.
             if (use) vowel = shape;
-            Voice = Math.Min(limit, level * share * strength * (vowel?.Jaw ?? 1));
+            Voice = Math.Min(limit, level * share * strength * (vowel?.Jaw ?? 1) * (rules?[(int)C.JawOpen].gain ?? 1));
 
             int jaw = (int)C.JawOpen;
             float seen = face[jaw] * camera;
@@ -85,16 +86,17 @@ namespace Studio
                 MidTrust = Math.Min(1, level * 4) * Math.Min(1, lips.Stretch * 10);
                 // Quiet speech still needs a readable lip shape.
                 float presence = Math.Min(1, level * 4) * share;
+                float half = hasE ? Mid : 0;
                 Lip(C.MouthFunnel, lips.Funnel);
                 Lip(C.MouthPucker, lips.Pucker);
-                Lip(C.MouthStretchLeft, lips.Stretch);
-                Lip(C.MouthStretchRight, lips.Stretch);
+                Lip(C.MouthStretchLeft, lips.Stretch, half);
+                Lip(C.MouthStretchRight, lips.Stretch, half);
 
-                void Lip(C channel, float value)
+                void Lip(C channel, float value, float apart = 0)
                 {
                     int i = (int)channel;
                     var rule = rules?[i];
-                    if (rule != null) value = rule.enabled ? Math.Min(rule.limit, value) : 0;
+                    if (rule != null) value = rule.enabled ? Math.Min(rule.limit, value * (rule.gain + (1 - rule.gain) * apart)) : 0;
                     Output[i] += (value - Output[i]) * presence;
                 }
             }

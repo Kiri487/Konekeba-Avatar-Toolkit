@@ -145,8 +145,8 @@ namespace Studio.Validation.Tests
                 // Switches act at once, one object at a time, while tracking runs.
                 Assert.True(preview.StartTracking("mock", TrackingMode.Face));
                 var session = preview.TrackingFace;
-                string jaw = session.Rig.Map.Labels[(int)FaceChannel.JawOpen];
-                Assert.AreEqual("jawOpen", jaw);
+                var jaw = session.Rig.Map.Labels[(int)FaceChannel.JawOpen];
+                Assert.AreEqual("jawOpen", jaw.Name);
                 Assert.True(preview.ShowPart(Part("Closed/Item_Glasses"), true));
                 Assert.True(preview.ShowPart(Part("Outfit_Vest"), false));
                 Assert.True(preview.ShowPart(Part("Mask"), true));

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using C = Studio.FaceChannel;
 
 namespace Studio.Validation
@@ -20,27 +21,21 @@ namespace Studio.Validation
 
         static bool Returned(TrackerStats stats) => stats.Error == null && stats.Ready && stats.Sequence > 0;
 
-        // Webcam APIs identify devices by name. Never substitute a different camera silently.
+        // Cameras and microphones are known by name only. Keep the previous choice or the only device.
+        // Never substitute silently.
         public static List<string> DeviceChoices(string[] names, string previous, out string selected)
         {
-            var choices = new List<string>();
-            foreach (var name in names)
-                if (!string.IsNullOrWhiteSpace(name) && Array.IndexOf(names, name) == Array.LastIndexOf(names, name))
-                    choices.Add(name);
+            var choices = names.Where(n => !string.IsNullOrWhiteSpace(n) && names.Count(x => x == n) == 1).ToList();
             selected = !string.IsNullOrEmpty(previous) ? (choices.Contains(previous) ? previous : null) :
-                choices.Find(name => name.IndexOf("Brio 500", StringComparison.OrdinalIgnoreCase) >= 0) ??
-                (choices.Count == 1 ? choices[0] : null);
+                choices.Count == 1 ? choices[0] : null;
             return choices;
         }
 
-        public string[] ScanDevices(out int selected)
+        public string[] ScanDevices()
         {
-            selected = 0;
             try
             {
                 var devices = FaceCamera.Devices();
-                selected = Math.Max(0, Array.FindIndex(devices, d =>
-                    d.IndexOf("Brio 500", StringComparison.OrdinalIgnoreCase) >= 0));
                 Message = devices.Length == 0 ? "No devices" : "Check device selection";
                 return devices;
             }
@@ -111,10 +106,16 @@ namespace Studio.Validation
 
         public void ResetChannels(params C[] channels)
         {
-            var defaults = new FaceProfile().rules;
-            foreach (var channel in channels)
-                if (FaceMotion.Active(channel)) Motion.Profile.rules[(int)channel] = defaults[(int)channel];
+            RestoreRules(channels);
             Rig.Bind(Motion.Profile);
+        }
+
+        void RestoreRules(C[] channels)
+        {
+            var defaults = new FaceProfile();
+            foreach (var channel in channels)
+                if (channel == LiveExpression.Mid) Motion.Profile.mid = defaults.mid;
+                else if (FaceMotion.Active(channel)) Motion.Profile.rules[(int)channel] = defaults.rules[(int)channel];
         }
     }
 }

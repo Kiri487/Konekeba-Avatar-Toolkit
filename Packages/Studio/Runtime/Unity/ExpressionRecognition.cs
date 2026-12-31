@@ -56,10 +56,10 @@ namespace Studio.Validation
             SaveLater();
         }
 
-        public void SetSense(Expression expression, float sense)
+        public void SetTrigger(Expression expression, float enter)
         {
-            if (!Knows(expression) || float.IsNaN(sense)) return;
-            expression.sample.sense = Mathf.Clamp01(sense);
+            if (!Knows(expression) || float.IsNaN(enter)) return;
+            expression.sample.enter = Mathf.Clamp01(enter);
             SaveLater();
         }
 
@@ -111,7 +111,7 @@ namespace Studio.Validation
             recordedFrame = motion.Last;
             recorder.Tick(dt, fresh ? motion.Raw : null, SeesFace);
             if (recorder.Step != FaceRecording.Done) return;
-            recorder.Result.sense = RecordedFor.sample.sense;
+            (recorder.Result.sense, recorder.Result.enter) = (RecordedFor.sample.sense, RecordedFor.sample.enter);
             RecordedFor.sample = recorder.Result;
             chooser.Recorded(RecordedFor.sample);
             SaveWardrobe();

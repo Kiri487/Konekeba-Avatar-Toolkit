@@ -4,9 +4,16 @@ namespace Studio.Validation
 {
     public sealed partial class HumanoidHands
     {
-        public bool UnifiedXY { get; set; } = true;
-        public bool UnifiedPalms { get; set; } = true;
-        public bool UnifiedEnabled => UnifiedXY || UnifiedPalms;
+        // Estimated means the elbow is unreliable. The shoulder and wrist still
+        // passed ArmMotion's current-pose checks, so wrist mapping remains valid.
+        static bool HasWrist(Arm arm) =>
+            arm.Motion.State == ArmState.Live || arm.Motion.State == ArmState.Estimated;
+
+        static bool Measured(Arm arm, HandTrack track, BodyPose pose, double now) =>
+            HasWrist(arm) && track?.State == HandState.Measured &&
+            arm.Fingers.MeasuredPad.magnitude > .015f && arm.Fingers.MeasuredPad.magnitude < .17f &&
+            track.Time == arm.Fingers.LastMeasurement && now-track.Time <= HandTracking.Window &&
+            System.Math.Abs(track.Time-pose.Time) <= HandTracking.Window;
 
         // The two shoulders define an orthogonal image basis and a model
         // basis. The face specifies intermediate coordinates in those bases.
@@ -76,7 +83,7 @@ namespace Studio.Validation
 
         BodyMap UnifiedFrame(BodyPose pose,double now,float aspect)
         {
-            if (!UnifiedXY || (!Surface.FaceReady && !Surface.ShoulderReady(true) && !Surface.ShoulderReady(false)) ||
+            if ((!Surface.FaceReady && !Surface.ShoulderReady(true) && !Surface.ShoulderReady(false)) ||
                 !pose.Valid(BodyJoint.LeftShoulder,now) || !pose.Valid(BodyJoint.RightShoulder,now)) return default;
             Vector2 Point(BodyJoint j) => ScreenPoint(pose.Image(j),mirrored,aspect);
             Vector3 Shoulder(bool left)
@@ -181,7 +188,7 @@ namespace Studio.Validation
             public HandFit LocateHand(BodyMap map, HumanoidHands rig, Arm arm, bool left,
                 HandSample sample, float aspect)
             {
-                if (!Read(sample,left,rig.mirrored,aspect,out var center,true)) return default;
+                if (!Read(sample,left,rig.mirrored,aspect,out var center)) return default;
                 var image = sample.Image;
                 var confidence = Mathf.Min(Confidence(image[0]),Mathf.Min(Confidence(image[5]),Confidence(image[17])));
                 var fit = new HandFit {
@@ -247,19 +254,12 @@ namespace Studio.Validation
         // Dropping the correction moves the hand to a different place, often across the other one.
         public bool KeepOffset { get; set; } = true;
         const float OffsetHold = 1, OffsetFade = 1;
-        bool lastXY, lastPalms;
 
         void ResetUnified() => unifiedLeft = unifiedRight = default;
 
         void SolveUnified(BodyPose pose, double now, float aspect, HandTrack l, HandTrack r, long sequence,
             Vector3 a, Vector3 b, float hold, out Vector3 lc, out Vector3 rc)
         {
-            if (lastXY != UnifiedXY || lastPalms != UnifiedPalms)
-            {
-                ResetUnified();
-                lastXY = UnifiedXY;
-                lastPalms = UnifiedPalms;
-            }
             bool valid = aspect > .01f && aspect < 100;
             var map = valid ? UnifiedFrame(pose,now,aspect) : default;
             HandFit Observe(Arm arm, bool left, HandTrack track) =>
@@ -269,12 +269,12 @@ namespace Studio.Validation
             var y = Observe(Right,false,r);
             var u = x.Weight > 0 ? x.Wrist : a;
             var v = y.Weight > 0 ? y.Wrist : b;
-            bool pair = UnifiedPalms && Surface.PalmsReady && l.Sequence==sequence && r.Sequence==sequence &&
+            bool pair = Surface.PalmsReady && l.Sequence==sequence && r.Sequence==sequence &&
                 x.Span>0 && y.Span>0;
             if (pair)
             {
-                // One signed constraint for both wrists. With only the pair
-                // enabled the two observations determine separation, not
+                // One signed constraint for both wrists. Without a place on
+                // the body the two observations determine separation, not
                 // translation, so retain the original Pose midpoint.
                 var gap = axes*(Vector3)((y.Pad-x.Pad)*((Left.PadSize+Right.PadSize)/(x.Span+y.Span)));
                 var pads = (Surface.Palm(false)-Right.Hand.position)-(Surface.Palm(true)-Left.Hand.position);
@@ -322,6 +322,22 @@ namespace Studio.Validation
             }
             lc = Solve(Left,a,u,x.Weight>0,l.Time,ref unifiedLeft);
             rc = Solve(Right,b,v,y.Weight>0,r.Time,ref unifiedRight);
+        }
+
+        // At maximum flexion IK projects the goal radially onto the
+        // minimum reach sphere. Choose the ray with the requested XY
+        // after that projection, leaving the input depth unchanged.
+        Vector3 FlexionCorrection(Arm arm, Vector3 goal, Vector3 delta)
+        {
+            var xy = Vector3.ProjectOnPlane(goal,front) + delta;
+            float z = Mathf.Abs(Vector3.Dot(goal,front));
+            float remaining = arm.MinimumReachSquared - xy.sqrMagnitude;
+            if (remaining > z*z)
+            {
+                float safe = Mathf.SmoothStep(0,1,Mathf.InverseLerp(.02f,.08f,z/arm.Reach));
+                delta += xy * ((z/Mathf.Sqrt(remaining)-1)*safe);
+            }
+            return delta;
         }
     }
 }

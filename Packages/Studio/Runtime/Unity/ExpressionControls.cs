@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using UnityEngine;
 
@@ -9,11 +8,6 @@ namespace Studio.Validation
     public partial class AvatarPreview
     {
         readonly ExpressionMixer mixer = new ExpressionMixer();
-        // Expressions whose picture is out of date, and whether they have an older one.
-        readonly Dictionary<Expression, bool> unpictured = new Dictionary<Expression, bool>();
-        double expressionPictureDue;
-        FaceView faceView;
-        bool restingDue;
         bool dailyDue;
         // What was on when the last model was released.
         Expression[] heldOn;
@@ -24,8 +18,6 @@ namespace Studio.Validation
         public bool IsOn(Expression expression) => mixer.IsOn(expression);
         // In the order they were switched on.
         public Expression[] ExpressionsOn => mixer.On;
-        // The worn face without any expression.
-        public byte[] RestingPicture { get; private set; }
         public byte[] Picture(Expression expression) => store?.LoadPicture(expression.id);
         bool Knows(Expression expression) => !reload && Shapes != null && worn.Character?.expressions.Contains(expression) == true;
 
@@ -99,18 +91,6 @@ namespace Studio.Validation
             SaveLater();
         }
 
-        void PictureLater(Expression expression)
-        {
-            if (!unpictured.ContainsKey(expression)) unpictured[expression] = store.HasPicture(expression.id);
-            expressionPictureDue = Time.unscaledTimeAsDouble + .5;
-        }
-
-        void RestingPictureLater()
-        {
-            restingDue = true;
-            expressionPictureDue = Time.unscaledTimeAsDouble + .5;
-        }
-
         // Other clothes on the same model keep the expression. Another model starts without any.
         void ResumeExpressions()
         {
@@ -125,7 +105,7 @@ namespace Studio.Validation
             var character = worn.Character;
             if (character == null || Shapes == null) return;
             FollowFaceMap();
-            RestingPictureLater();
+            restingDue = true;
             var presets = (model as AvatarBinding)?.Presets;
             if (!character.presets && presets?.Count > 0)
             {
@@ -159,63 +139,5 @@ namespace Studio.Validation
                 if (picture != null) store.SavePicture(copy.id, picture);
             }
         }
-
-        // Takes a still copy of the face, so neither the stream nor the preview sees it. Rendering the model itself
-        // would also come too late, because Unity draws new weights only in the next frame.
-        void TakeExpressionPictures()
-        {
-            if ((unpictured.Count == 0 && !restingDue) || Shapes == null || faceView == null || Time.unscaledTimeAsDouble < expressionPictureDue) return;
-            // Better a picture with a turned head than none at all.
-            bool posed = TrackingFace.Active || Hands?.Manual == true;
-            bool resting = restingDue && (!posed || RestingPicture == null);
-            var expression = resting ? null : unpictured.FirstOrDefault(e => !posed || !e.Value).Key;
-            if (resting) restingDue = false;
-            else if (expression == null) return;
-            else unpictured.Remove(expression);
-            var states = expression?.shapes ?? new List<ShapeState>();
-            var stills = new List<GameObject>();
-            var meshes = new List<Mesh>();
-            var renderers = Parts.Visible.ToList();
-            var before = Shapes.Face.Select(s => (shape: s, weight: BodyShapes.Now(s))).ToArray();
-            try
-            {
-                foreach (var shape in Shapes.Face) BodyShapes.Force(shape, shape.Rest);
-                Shapes.Yield(Shapes.Closing(states, 0), Shapes.Closing(states, 1));
-                foreach (var state in states)
-                    if (Shapes.FindFace(state.key) is BodyShape shape) BodyShapes.Force(shape, Mathf.Clamp(state.value, 0, shape.Max));
-                foreach (var skin in Shapes.Face.SelectMany(s => s.Targets).Select(t => t.skin).Distinct())
-                {
-                    if (!renderers.Remove(skin)) continue;
-                    var still = new GameObject("Expression picture") { hideFlags = HideFlags.HideAndDontSave };
-                    stills.Add(still);
-                    still.transform.SetParent(skin.transform, false);
-                    var mesh = new Mesh();
-                    meshes.Add(mesh);
-                    skin.BakeMesh(mesh, true);
-                    still.AddComponent<MeshFilter>().sharedMesh = mesh;
-                    var copy = still.AddComponent<MeshRenderer>();
-                    copy.sharedMaterials = skin.sharedMaterials;
-                    renderers.Add(copy);
-                }
-                Restore();
-                var picture = PreviewCheck.Face(renderers.ToArray(), bounds, faceView, front);
-                if (picture == null) return;
-                if (resting) RestingPicture = picture;
-                else store.SavePicture(expression.id, picture);
-                ExpressionPictures++;
-            }
-            catch (InvalidDataException) { }
-            finally
-            {
-                Restore();
-                foreach (var still in stills) DestroyImmediate(still);
-                foreach (var mesh in meshes) DestroyImmediate(mesh);
-            }
-
-            void Restore() { foreach (var (shape, weight) in before) BodyShapes.Force(shape, weight); }
-        }
-
-        // Changes when a picture of an expression was taken again.
-        public int ExpressionPictures { get; private set; }
     }
 }

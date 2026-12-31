@@ -51,7 +51,7 @@ namespace Studio.Validation
                 if (character != null && outfits.index >= 0 && outfits.index < character.outfits.Count)
                     preview.Wear(character, character.outfits[outfits.index]);
             });
-            reloadModel = ActionButton(modelRow, T("重載"), "reload-model", () =>
+            reloadModel = ActionButton(modelRow, T("重新載入"), "reload-model", () =>
             {
                 if (Current) preview.ReloadModel();
                 OnInspectorUpdate();
@@ -81,12 +81,7 @@ namespace Studio.Validation
             });
             var options = Add(page, "controls");
             center = ActionButton(options, T("坐姿置中"), "center", ToggleCenter);
-            mirror = new Toggle { text = T("動作鏡像"), name = "mirror" };
-            mirror.RegisterValueChangedCallback(e =>
-            {
-                if (Current) boundSession.Motion.MirrorMotion = e.newValue;
-            });
-            options.Add(mirror);
+            mirror = TickBox(options, T("動作鏡像"), "mirror", on => { if (Current) boundSession.Motion.MirrorMotion = on; });
             release = ActionButton(page, T("解除手動 IK"), "release", () =>
             {
                 if (Current && preview.Hands?.Manual == true) preview.Hands.Select(HandPose.Reset);
@@ -94,6 +89,7 @@ namespace Studio.Validation
             });
             BuildVoice(page);
             BuildOutput(page);
+            BuildHotkeys(page);
         }
 
         // What belongs to a device is set once, so it stays folded behind a gear on the line of the device.
@@ -122,9 +118,7 @@ namespace Studio.Validation
         {
             formatNote = Text(body, T("追蹤中無法調整，請先停止追蹤。"), "description");
             formatNote.name = "format-note";
-            deviceDefaults = new Toggle { text = T("使用裝置預設"), name = "device-defaults" };
-            deviceDefaults.RegisterValueChangedCallback(e => SetFormat());
-            body.Add(deviceDefaults);
+            deviceDefaults = TickBox(body, T("使用裝置預設"), "device-defaults", on => SetFormat());
             DropdownField Format(string title, string id, params string[] choices)
             {
                 var field = Choice(body, title, id);
@@ -181,27 +175,11 @@ namespace Studio.Validation
             field.SetValueWithoutNotify(index >= 0 ? choices[index] : T("請選擇"));
         }
 
-        static DropdownField Choice(VisualElement parent, string title, string id)
-        {
-            var field = new DropdownField(title) { name = id };
-            field.AddToClassList("choice");
-            parent.Add(field);
-            return field;
-        }
-
-        static Button ActionButton(VisualElement parent, string title, string id, Action callback)
-        {
-            var button = new Button(callback) { name = id, text = title };
-            button.AddToClassList("command");
-            parent.Add(button);
-            return button;
-        }
-
         void Scan()
         {
             if (!Current || boundSession.Camera.Active) return;
             var previous = devices.index >= 0 ? devices.value : preview.PreferredDevice;
-            var found = boundSession.ScanDevices(out _);
+            var found = boundSession.ScanDevices();
             devices.choices = FaceSession.DeviceChoices(found, previous, out string pick);
             bool missing = !string.IsNullOrEmpty(previous) && pick == null;
             devices.SetValueWithoutNotify(pick ?? T("請選擇"));
@@ -219,7 +197,7 @@ namespace Studio.Validation
             if (showingPause) boundSession.PauseCamera();
             else if (!boundSession.Camera.Active && devices.index >= 0 && trackingMode.index >= 0 &&
                 !preview.StartTracking(devices.value, (TrackingMode)trackingMode.index))
-                notice = T("啟動失敗，請檢查模型、攝影機與追蹤程式。");
+                notice = boundSession.Camera.Fault == TrackerFault.Missing ? null : T("啟動失敗，請檢查模型、攝影機與追蹤程式。");
             OnInspectorUpdate();
         }
 
@@ -230,10 +208,15 @@ namespace Studio.Validation
             bool active = source?.Active == true;
             showingPause = active;
             bool rebound = session != boundSession || trackingMode.index < 0;
+            // Another model keeps what was chosen here but not started yet.
+            bool keep = loaded && boundSession != null && trackingMode.index >= 0;
             if (rebound)
             {
                 boundSession = session;
                 notice = null;
+            }
+            if (rebound && !keep)
+            {
                 var last = loaded ? preview.PreferredDevice : "";
                 devices.choices = string.IsNullOrEmpty(last) ? new List<string>() : new List<string> { last };
                 devices.SetValueWithoutNotify(last.Length > 0 ? last : T("請掃描"));
@@ -252,7 +235,7 @@ namespace Studio.Validation
                 trackingMode.SetValueWithoutNotify(T(Modes[(int)session.Mode]));
             }
             if (rebound) outputNotice = null;
-            RefreshVoice(rebound);
+            RefreshVoice(rebound && !keep);
             RefreshOutput();
             RefreshModelRow(loaded);
             reloadModel.SetEnabled(Current);
@@ -268,7 +251,7 @@ namespace Studio.Validation
             stop.SetEnabled(Current && (active || session.Paused || (session.Active && !session.Webcam)));
             mirror.SetEnabled(Current);
             mirror.SetValueWithoutNotify(session?.Motion.MirrorMotion ?? true);
-            release.style.display = preview && preview.Hands?.Manual == true ? DisplayStyle.Flex : DisplayStyle.None;
+            Display(release, preview && preview.Hands?.Manual == true);
             string message = Guidance(session, playing, supported);
             if (preview && preview.Outputting && preview.OutputHidden) message = T("角色已隱藏，輸出仍在進行。") + "\n" + message;
             if (preview && preview.LoadFailed && preview.FailedReason != null)
@@ -309,12 +292,16 @@ namespace Studio.Validation
                 if (!FaceCamera.Available) return T("目前平台無法使用攝影機。");
                 if (!supported) return T("模型缺少所需骨架，請改用其他模式。");
                 if (session.Paused) return T("已暫停並釋放攝影機。");
+                if (source.Blocked) return Blocked;
+                if (source.Fault == TrackerFault.Missing) return T("追蹤程式不完整。請停止使用後，到「設定」按「檢查並修復程式」。");
+                if (source.Fault == TrackerFault.Stopped) return T("追蹤程式中斷，請再試一次。仍無法使用時，請停止使用，到「設定」按「檢查並修復程式」。");
                 if (source.InputStatus.Length > 0) return T("未收到畫面，請檢查連線後重新啟動。");
                 if (session.InputDevice != null) return T("輸入中斷，請檢查裝置或重新掃描。");
                 if (devices.index < 0) return devices.choices.Count > 0 ? T("請選擇攝影機。") :
                     T("請掃描並選擇攝影機。");
                 return preview.Outputting && !preview.OutputHidden ? T("輸出中，攝影機未開啟。") : T("已就緒，攝影機未開啟。");
             }
+            if (source.Blocked) return Blocked;
             if (source.PoseStats.Error != null || source.HandStats.Error != null)
                 return T("部分追蹤異常，請停止後重試或切換模式。");
             if (!session.InputReady) return T("等待攝影機與追蹤就緒…");
@@ -330,7 +317,8 @@ namespace Studio.Validation
             return source.FaceStats.Tracking(session.Now) ? T("追蹤中，僅在本機處理影像。") : source.PoseEnabled ? T("未偵測到臉部，請面向鏡頭。") : NobodySeen;
         }
 
-        static string NobodySeen => T("未偵測到人物，請檢查鏡頭與光線。");
+        static string Blocked => T("追蹤程式無法啟動，詳見 Console。");
+        static string NobodySeen => T("未偵測到人物，請檢查攝影機與光線。");
 
         static string Rate(TrackerStats stats, double now) => $"{State(stats, now)}  {stats.Fps:0} FPS";
         static string Side(HandState state) => state == HandState.Measured ? T("正常") : state == HandState.Held ? T("保持") : T("未偵測");

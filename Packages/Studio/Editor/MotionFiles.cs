@@ -74,13 +74,13 @@ namespace Studio.Validation
                 {
                     if (clip.length > MotionClip.MaxSeconds)
                     {
-                        if (clips.Length == 1) throw new InvalidDataException(F("動作太長，最多 {0:0} 分鐘。", MotionClip.MaxSeconds / 60));
+                        if (clips.Length == 1) throw new InvalidDataException(F("動作過長，上限為 {0:0} 分鐘。", MotionClip.MaxSeconds / 60));
                         continue;
                     }
                     // Those who export one movement seldom name it. The name of the file says more.
                     found.Add((clips.Length == 1 ? Path.GetFileNameWithoutExtension(file) : clip.name, Read(clip, body, handler)));
                 }
-                if (found.Count == 0) throw new InvalidDataException(F("動作都太長，最多 {0:0} 分鐘。", MotionClip.MaxSeconds / 60));
+                if (found.Count == 0) throw new InvalidDataException(F("所有動作皆過長，上限為 {0:0} 分鐘。", MotionClip.MaxSeconds / 60));
                 return found;
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)

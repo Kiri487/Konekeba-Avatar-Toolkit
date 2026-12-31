@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using UnityEngine;
 using UnityEngine.UIElements;
 using static Studio.Words;
 
@@ -12,6 +13,8 @@ namespace Studio.Validation
     {
         readonly List<(BodyShape shape, VisualElement row, Button remove)> faceControls =
             new List<(BodyShape, VisualElement, Button)>();
+        VisualElement faceRows;
+        ListView faceFound;
         bool findingFace;
         string faceSearch = "";
 
@@ -38,7 +41,7 @@ namespace Studio.Validation
 
         void BuildFace()
         {
-            (faceShare, faceLast) = (null, null);
+            (faceShare, faceLast, faceRows, faceFound) = (null, null, null, null);
             if (faceOutfit != preview.WornOutfit)
             {
                 faceOutfit = preview.WornOutfit;
@@ -50,48 +53,38 @@ namespace Studio.Validation
             fold.RegisterValueChangedCallback(e => { if (e.target == fold && e.newValue && Dressing) RememberFace(); });
             if (preview.WornCharacter.outfits.Count > 1)
             {
-                faceShare = new Toggle { name = "face-share", text = T("套用到所有穿搭"), tooltip = T("此角色的所有穿搭會使用相同臉型。") };
-                faceShare.RegisterValueChangedCallback(e =>
+                faceShare = TickBox(fold, T("套用到所有穿搭"), "face-share", on =>
                 {
-                    e.StopPropagation();
                     if (!Dressing) return;
-                    if (e.newValue) preview.ShareFace();
+                    if (on) preview.ShareFace();
                     // The others return to how they were, this one stays.
                     else if (!preview.RecallFace(lastFace, true)) preview.SplitFace();
                     faceChanged = true;
                     RefreshFace();
-                });
-                fold.Add(faceShare);
+                }, T("此角色的所有穿搭會使用相同臉型。"));
             }
-            foreach (var shape in preview.Shapes.Face.Where(s => preview.HasFace(s) || (s.Original > 0 && !s.Driven)))
-            {
-                var row = Add(fold, "face-row");
-                AddSlider(row, shape);
-                var remove = ActionButton(row, "×", "face-remove-" + shape.Name, () =>
-                {
-                    if (Dressing && ChangingFace()) preview.RemoveFace(shape);
-                    RedrawParts();
-                });
-                remove.AddToClassList("remove");
-                remove.tooltip = T("恢復原始外觀。");
-                faceControls.Add((shape, row, remove));
-            }
-            ActionButton(fold, T("＋ 加入調整"), "face-find", () =>
+            faceRows = Add(fold, "settings");
+            ListFace();
+            var find = ActionButton(fold, T("＋ 加入形狀"), "face-find", () =>
             {
                 findingFace = !findingFace;
                 RedrawParts();
-            }).EnableInClassList("live", findingFace);
+            });
+            find.AddToClassList("find-shape");
+            find.EnableInClassList("live", findingFace);
             if (findingFace)
-                BuildShapeSearch(fold, "face", () => faceSearch, value => faceSearch = value,
+                faceFound = BuildShapeSearch(fold, "face", () => faceSearch, value => faceSearch = value,
                     shape => shape.Driven ? T("追蹤使用中") : preview.HasFace(shape) ? T("已加入") : null, shape =>
                     {
                         if (!Dressing || !ChangingFace()) return;
                         preview.SetFace(shape, shape.Value);
-                        RedrawParts();
+                        StayInPlace(faceFound, pages[WardrobePage]);
+                        ListFace();
+                        RefreshShapes();
                     });
             var back = Add(fold, "material-actions");
             back.AddToClassList("restore");
-            ActionButton(back, T("恢復初始"), "face-restore", () =>
+            ActionButton(back, T("恢復初始值"), "face-restore", () =>
             {
                 if (Dressing && ChangingFace()) preview.ResetFace();
                 RedrawParts();
@@ -102,6 +95,43 @@ namespace Studio.Validation
                 RedrawParts();
             });
             faceLast.tooltip = T("恢復到開啟前的狀態，包含其他穿搭。");
+        }
+
+        // Only the sliders, so the list of the others below stays where it was.
+        void ListFace()
+        {
+            faceRows.Clear();
+            faceControls.Clear();
+            shapeControls.RemoveAll(c => c.shape.Kind == ShapeKind.Face);
+            foreach (var shape in preview.Shapes.Face.Where(s => preview.HasFace(s) || (s.Original > 0 && !s.Driven)))
+            {
+                var row = Add(faceRows, "face-row");
+                AddSlider(row, shape);
+                var remove = Cross(row, "face-remove-" + shape.Name, T("恢復原始外觀。"), () =>
+                {
+                    if (!Dressing || !ChangingFace()) return;
+                    preview.RemoveFace(shape);
+                    ListFace();
+                    faceFound?.RefreshItems();
+                    RefreshShapes();
+                });
+                faceControls.Add((shape, row, remove));
+            }
+        }
+
+        // What is added above moves an element down. The page follows, so it stays under the pointer.
+        static void StayInPlace(VisualElement element, ScrollView page)
+        {
+            float y = element.worldBound.y;
+            EventCallback<GeometryChangedEvent> moved = null;
+            moved = e =>
+            {
+                element.UnregisterCallback(moved);
+                page.scrollOffset += new Vector2(0, element.worldBound.y - y);
+            };
+            element.RegisterCallback(moved);
+            // Nothing moved after all. A later change has to leave the page alone.
+            element.schedule.Execute(() => element.UnregisterCallback(moved)).ExecuteLater(200);
         }
 
         void RefreshFace()
@@ -120,18 +150,21 @@ namespace Studio.Validation
         }
 
         // A state means that a shape cannot be chosen, and why.
-        void BuildShapeSearch(VisualElement fold, string id, Func<string> searched, Action<string> remember,
+        // Pointing at a name shows on the face what it does.
+        ListView BuildShapeSearch(VisualElement fold, string id, Func<string> searched, Action<string> remember,
             Func<BodyShape, string> state, Action<BodyShape> choose)
         {
             var found = new List<(string heading, BodyShape shape)>();
-            var search = new TextField(T("搜尋")) { name = id + "-search", tooltip = T("輸入部分名稱，例如 eye。") };
-            search.AddToClassList("face-search");
-            search.SetValueWithoutNotify(searched());
-            fold.Add(search);
+            var search = SearchField(fold, id + "-search", T("輸入部分名稱，例如 eye。"), searched());
+            Text(fold, T("將滑鼠移至名稱上可預覽。"), "description");
             var none = Text(fold, T("未找到符合的名稱。"), "description");
-            var list = new ListView(found, 24, NewRow, FillRow) { name = id + "-list", selectionType = SelectionType.None };
-            list.AddToClassList("face-list");
-            fold.Add(list);
+            ListView list = null;
+            list = NameList(fold, id + "-list", found, Fill, x =>
+            {
+                if (x.shape == null || !Dressing) return;
+                choose(x.shape);
+                list.RefreshItems();
+            }, x => { if (Dressing) preview.TryShape(x.shape); });
             search.RegisterValueChangedCallback(e =>
             {
                 e.StopPropagation();
@@ -139,37 +172,23 @@ namespace Studio.Validation
                 Find();
             });
             Find();
+            return list;
 
             void Find()
             {
                 found.Clear();
                 found.AddRange(FindFace(preview.Shapes.Face, searched()));
-                none.style.display = found.Count == 0 ? DisplayStyle.Flex : DisplayStyle.None;
-                list.style.display = found.Count == 0 ? DisplayStyle.None : DisplayStyle.Flex;
+                ShowFound(none, list, found.Count);
                 list.Rebuild();
             }
 
-            VisualElement NewRow()
+            void Fill(Button row, (string heading, BodyShape shape) x)
             {
-                var button = new Button();
-                button.AddToClassList("face-choice");
-                button.clicked += () =>
-                {
-                    if (button.userData is BodyShape shape && Dressing) choose(shape);
-                };
-                return button;
-            }
-
-            void FillRow(VisualElement row, int index)
-            {
-                var (heading, shape) = found[index];
-                var button = (Button)row;
-                var why = shape == null ? null : state(shape);
-                button.userData = shape;
-                button.name = shape == null ? id + "-heading" : id + "-add-" + shape.Name;
-                button.text = shape == null ? heading : shape.Name + (why == null ? "" : T("　") + why);
-                button.EnableInClassList("face-heading", shape == null);
-                button.SetEnabled(shape != null && why == null);
+                var why = x.shape == null ? null : state(x.shape);
+                row.name = x.shape == null ? id + "-heading" : id + "-add-" + x.shape.Name;
+                row.text = x.shape == null ? x.heading : x.shape.Name + (why == null ? "" : T("　") + why);
+                row.EnableInClassList("face-heading", x.shape == null);
+                row.SetEnabled(x.shape != null && why == null);
             }
         }
 

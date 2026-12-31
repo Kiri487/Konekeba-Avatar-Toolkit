@@ -149,9 +149,7 @@ namespace Studio
             }
         }
 
-        readonly History faces = new History();
         History poses = new History();
-        public HandPair FacePair { get; private set; }
         public HandPair PosePair { get; private set; }
         public readonly HandTrack Left = new HandTrack(), Right = new HandTrack();
         // Latest unassigned detections retain the provider's order even at ambiguous crossings.
@@ -163,8 +161,6 @@ namespace Studio
         public long Sequence { get; private set; }
         public double Time { get; private set; }
         public void ClearPose() { poses = new History(); PosePair = default; }
-        public void Face(long id, double time, bool found, double now) =>
-            faces.Add(new HandPair(id, time, found), now);
         public void Body(BodyPose pose, double now)
         {
             BodyPoint Wrist(BodyJoint joint)
@@ -182,7 +178,6 @@ namespace Studio
             Right.Age(now, false);
             bool fresh = Fresh(now);
             if (!fresh) First = Second = null;
-            FacePair = fresh ? faces.Nearest(Time, now) : default;
             PosePair = fresh ? poses.Nearest(Time, now) : default;
         }
 

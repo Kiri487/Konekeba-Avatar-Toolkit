@@ -2,7 +2,6 @@ using System;
 using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UIElements;
-using static Studio.Words;
 
 namespace Studio.Validation
 {
@@ -49,10 +48,12 @@ namespace Studio.Validation
             var place = owner.worldBound;
             menu.style.right = Mathf.Max(4, box.xMax - place.xMax);
             menu.style.top = place.yMax - box.yMin + 2;
-            // Above the button when there is no room below it.
+            // Above the button when there is no room below it, and never past the left edge.
             menu.RegisterCallback<GeometryChangedEvent>(e =>
             {
-                if (menu == null || menu.worldBound.yMax <= box.yMax - 4) return;
+                if (menu == null) return;
+                if (menu.worldBound.xMin < box.xMin + 4) menu.style.right = Mathf.Max(4, box.width - menu.layout.width - 4);
+                if (menu.worldBound.yMax <= box.yMax - 4) return;
                 menu.style.top = Mathf.Max(4, Mathf.Min(place.yMin - box.yMin - menu.layout.height - 2, box.height - menu.layout.height - 4));
             });
             first?.schedule.Execute(first.Focus);

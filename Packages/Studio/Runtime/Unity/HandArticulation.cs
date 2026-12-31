@@ -3,7 +3,7 @@ using UnityEngine;
 
 namespace Studio.Validation
 {
-    public sealed class HandArticulation
+    public sealed partial class HandArticulation
     {
         struct Joint
         {
@@ -31,14 +31,12 @@ namespace Studio.Validation
         HandTrack source;
         public int BoneCount { get; private set; }
         internal Vector3 MeasuredPad { get; private set; }
-        internal Vector3 MeasuredNormal => palmTarget * Vector3.up;
         public Quaternion PalmFrame => arm.Hand.rotation * palmInHand;
         public double LastMeasurement => last;
 
         // Humanoid has a distal joint but no mandatory fingertip. Bind an
         // optional end bone or extrapolate along the distal phalanx at rest.
         readonly Vector3[] ends = new Vector3[5];
-        public bool TryIndexTip(out Vector3 position) => TryPoint(8,out position);
 
         internal bool TryPoint(int point, out Vector3 position)
         {
@@ -222,6 +220,7 @@ namespace Studio.Validation
         // The fingers of a stance, over whatever tracking left there. The points lie in the frame of the palm.
         internal void TakeStance(Vector3[] hand, float weight)
         {
+            LeaveGrip();
             posed = true;
             for (int i = 0; i < joints.Length; i++) kept[i] = joints[i].Target;
             for (int i = 0; i < points.Length; i++) points[i] = hand[i];
@@ -252,6 +251,7 @@ namespace Studio.Validation
 
         internal void LeaveStance()
         {
+            LeaveGrip();
             if (!posed) return;
             posed = false;
             for (int i = 0; i < joints.Length; i++)
@@ -266,6 +266,7 @@ namespace Studio.Validation
 
         internal void Release()
         {
+            LeaveGrip();
             if (!applied) return;
             BeforeArm();
             arm.Hand.localRotation = wristRest;
@@ -297,6 +298,7 @@ namespace Studio.Validation
 
         internal void Apply(HandTrack track, double now, HandSettings settings, float dt)
         {
+            LeaveGrip();
             baseLower = arm.Lower.localRotation;
             if (double.IsNegativeInfinity(last)) return;
             float age = (float)(now-last);

@@ -70,6 +70,73 @@ namespace Studio.Validation.Tests
             Assert.False(camera.Active);
         }
 
+        [Test]
+        public void OnlyRefusedProgramsCountAsBlocked()
+        {
+            foreach (int code in new[] { 225, 1260, 4551, 4556 })
+                Assert.True(BlockedProgramException.Caused(new InvalidOperationException("", new System.ComponentModel.Win32Exception(code))), code.ToString());
+            foreach (int code in new[] { 2, 5, 193 })
+                Assert.False(BlockedProgramException.Caused(new System.ComponentModel.Win32Exception(code)), code.ToString());
+            var broken = new System.IO.EndOfStreamException();
+            Assert.True(BlockedProgramException.Caused(broken, new[] { "DllNotFoundException: libmediapipe.dll (Exception from HRESULT: 0x800711C7)" }));
+            Assert.False(BlockedProgramException.Caused(broken, new[] { "DllNotFoundException: libmediapipe.dll (Exception from HRESULT: 0x8007007E)" }));
+        }
+
+        [UnityTest]
+        public IEnumerator ABlockedTrackerIsNamedAfterTheCameraStops()
+        {
+            using var camera = new FaceCamera();
+            LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("Face tracking stopped"));
+            camera.Start(() => new Feed(), () => throw new BlockedProgramException(null), 0);
+            Assert.False(camera.Blocked);
+            var buffer = new float[FaceGeometry.SampleSize];
+            yield return Wait(() => { camera.Tick(0, buffer, out _, out _, out _); return !camera.Active; });
+            Assert.True(camera.Blocked, camera.Status);
+            camera.Stop();
+            Assert.False(camera.Blocked);
+        }
+
+        [UnityTest]
+        public IEnumerator ABrokenTrackerIsNotTakenForTheCamera()
+        {
+            using var camera = new FaceCamera();
+            var buffer = new float[FaceGeometry.SampleSize];
+            LogAssert.Expect(LogType.Warning, new System.Text.RegularExpressions.Regex("Face tracking stopped"));
+            camera.Start(() => new Feed(), () => throw new System.IO.EndOfStreamException(), 0);
+            yield return Wait(() => { camera.Tick(0, buffer, out _, out _, out _); return !camera.Active; });
+            Assert.AreEqual(TrackerFault.Stopped, camera.Fault, camera.Status);
+            Assert.False(camera.Blocked);
+            // A camera without a picture is something else, and a new start forgets the old reason.
+            var engine = new Engine { Allow = true };
+            camera.Start(() => new Feed { Silent = true }, () => engine, 0);
+            Assert.AreEqual(TrackerFault.None, camera.Fault);
+            camera.Tick(0, buffer, out _, out _, out _);
+            camera.Tick(FaceCamera.FirstFrameTimeout, buffer, out _, out _, out _);
+            Assert.False(camera.Active);
+            Assert.AreEqual(TrackerFault.None, camera.Fault);
+        }
+
+        [Test]
+        public void EachModeAsksForItsOwnFiles()
+        {
+            var bin = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "StudioBin-" + Guid.NewGuid().ToString("N"));
+            System.IO.Directory.CreateDirectory(bin);
+            try
+            {
+                void Put(string file) => System.IO.File.WriteAllText(System.IO.Path.Combine(bin, file), "");
+                Assert.AreEqual("StudioFace.exe", FaceCamera.MissingFile(bin, false, false));
+                foreach (var file in new[] { "StudioFace.exe", "libmediapipe.dll", "face_landmarker.task" }) Put(file);
+                Assert.IsNull(FaceCamera.MissingFile(bin, false, false));
+                Assert.AreEqual("pose_landmarker_lite.task", FaceCamera.MissingFile(bin, true, true));
+                Put("pose_landmarker_lite.task");
+                Assert.IsNull(FaceCamera.MissingFile(bin, true, false));
+                Assert.AreEqual("hand_landmarker.task", FaceCamera.MissingFile(bin, true, true));
+                Put("hand_landmarker.task");
+                Assert.IsNull(FaceCamera.MissingFile(bin, true, true));
+            }
+            finally { System.IO.Directory.Delete(bin, true); }
+        }
+
         static IEnumerator Wait(Func<bool> condition)
         {
             var end = Time.realtimeSinceStartup + 4;

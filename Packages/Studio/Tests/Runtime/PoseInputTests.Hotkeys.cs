@@ -123,6 +123,19 @@ namespace Studio.Validation.Tests
                 yield return Press(HotkeyAction.Pause);
                 Assert.AreEqual(2, starts);
 
+                // A camera that did not come back can be tried again with the same key.
+                Assert.True(preview.StartTracking("mock", TrackingMode.UpperBody));
+                yield return Press(HotkeyAction.Pause);
+                var open = preview.Open;
+                preview.Open = (session, name) => session.StartInput(() => throw new IOException("In use"), () => new Engine(), device: name);
+                yield return Press(HotkeyAction.Pause);
+                Assert.False(current.Camera.Active || current.Paused);
+                preview.Open = open;
+                yield return Press(HotkeyAction.Pause);
+                Assert.True(current.Camera.Active);
+                Assert.AreEqual("mock", current.InputDevice);
+                current.Reset();
+
                 // Framing follows the same rule as its buttons and needs a running output.
                 yield return Press(HotkeyAction.CloseUp);
                 Assert.Zero(preview.OutputShot);
@@ -220,7 +233,7 @@ namespace Studio.Validation.Tests
 
 #if UNITY_EDITOR_WIN
         [UnityTest]
-        public IEnumerator SettingsPageReadsANewKeyAndReportsConflicts()
+        public IEnumerator LivePageReadsANewKeyAndReportsConflicts()
         {
             var original = AvatarPreview.OpenPrefab;
             var dir = Path.Combine(Path.GetTempPath(), "StudioHotkeys-" + Guid.NewGuid().ToString("N"));
@@ -260,7 +273,7 @@ namespace Studio.Validation.Tests
                     down.target = key;
                     key.SendEvent(down);
                 }
-                Click("tab-2");
+                root.Q<Foldout>("live-hotkeys").value = true;
                 double end = Time.realtimeSinceStartupAsDouble + .5;
                 while (Time.realtimeSinceStartupAsDouble < end) yield return null;
                 root.Q<Toggle>("hotkeys-on").value = true;
@@ -271,7 +284,7 @@ namespace Studio.Validation.Tests
                 // Registered keys are released while a new one is read.
                 Click("hotkey-3-key");
                 Assert.True(keys.Closed);
-                Assert.AreEqual("請按新按鍵", key.text);
+                Assert.AreEqual("請按下按鍵…", key.text);
                 Press(KeyCode.LeftControl, EventModifiers.Control);
                 Press(KeyCode.K, EventModifiers.Control);
                 StringAssert.Contains("F 鍵", Note());
@@ -289,14 +302,40 @@ namespace Studio.Validation.Tests
                 Press(KeyCode.Escape, EventModifiers.None);
                 Assert.AreEqual("Ctrl+Alt+K", key.text);
                 Click("hotkey-3-key");
-                Click("tab-0");
-                Assert.False(preview.HotkeysSuspended);
                 Click("tab-2");
+                Assert.False(preview.HotkeysSuspended);
+                Click("tab-0");
                 root.Q<Toggle>("hotkey-3").value = false;
                 Assert.True(preview.Store.LoadDaily().hotkeys[3].off);
                 Click("hotkey-3-clear");
-                Assert.AreEqual("未設定", key.text);
+                Assert.AreEqual("＋ 設定按鍵", key.text);
                 Assert.False(root.Q<Button>("hotkey-3-clear").enabledInHierarchy);
+
+                // An added framing gets a button and a key of its own.
+                Click("shot-manage");
+                Click("shot-add");
+                Assert.AreEqual("畫面 4", root.Q<Button>("shot-4").text);
+                root.Q<TextField>("shot-name-4").value = "胸上";
+                Assert.AreEqual("胸上", root.Q<Button>("shot-4").text);
+                root.Q<TextField>("shot-name-1").value = "站姿";
+                Assert.AreEqual("站姿", root.Q<Button>("shot-1").text);
+                root.Q<TextField>("shot-name-1").value = "";
+                Assert.AreEqual("全身", root.Q<Button>("shot-1").text);
+                Click("shot-done");
+                key = root.Q<Button>("hotkey-shot-4-key");
+                Click("hotkey-shot-4-key");
+                Press(KeyCode.F6, EventModifiers.None);
+                Assert.AreEqual("F6", key.text);
+                Assert.AreEqual("畫面：胸上", root.Q<Toggle>("hotkey-shot-4").text);
+                Click("shot-manage");
+                Click("shot-remove-4");
+                Click("question-no");
+                Assert.NotNull(root.Q("shot-4"), "Asked first, and back in the list");
+                Click("shot-remove-4");
+                Click("question-yes");
+                Click("shot-done");
+                Assert.IsNull(root.Q("shot-4"));
+                Assert.IsNull(root.Q("hotkey-shot-4"));
                 Click("hotkey-0-key");
                 window.Close();
                 window = null;

@@ -65,14 +65,19 @@ namespace Studio.Validation
             }
         }
 
+        // The first file that this kind of tracking needs and does not have, or null.
+        public static string MissingFile(string bin, bool pose, bool hands) =>
+            new[] { "StudioFace.exe", "libmediapipe.dll", "face_landmarker.task", pose ? "pose_landmarker_lite.task" : null, hands ? "hand_landmarker.task" : null }
+                .FirstOrDefault(f => f != null && !File.Exists(Path.Combine(bin, f)));
+
         // Explicit UI action only. Never called from OnEnable or a settings load.
         public void Start(string name, int width, int height, int fps, double now)
         {
 #if STUDIO_WEBCAM
             var bin = Path.Combine(FaceStore.Local, "bin");
             if (!Available || string.IsNullOrWhiteSpace(name)) { Stop("Select a webcam"); return; }
-            foreach (var file in new[] { "StudioFace.exe", "libmediapipe.dll", "face_landmarker.task" })
-                if (!File.Exists(Path.Combine(bin, file))) { Stop("Missing " + file); return; }
+            var missing = MissingFile(bin, PoseEnabled, HandsEnabled);
+            if (missing != null) { Stop("Missing " + missing); Fault = TrackerFault.Missing; return; }
             Start(() => new UnityCameraFeed(name, width, height, fps), () => new LocalLandmarker(bin), now, true,
                 () => new LocalLandmarker(bin, true), () => new LocalLandmarker(bin, hand: true));
 #else

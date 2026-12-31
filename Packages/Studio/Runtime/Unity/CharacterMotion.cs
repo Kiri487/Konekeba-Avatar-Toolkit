@@ -40,7 +40,7 @@ namespace Studio.Validation
         void TickBreath() => breath.Tick(Time.unscaledDeltaTime, Breathing,
             Measuring || Hands?.Raised == true || !Breathes(Moving ?? (HotkeySlot)Stance));
 
-        bool Measuring => TrackingFace.Rig.Locked || TrackingFace.Study.Busy || Hands?.Space?.Draft != null;
+        bool Measuring => TrackingFace.Rig.Locked || TrackingFace.Study.Busy;
 
         readonly DozeMotion doze = new DozeMotion();
 
@@ -64,14 +64,48 @@ namespace Studio.Validation
             doze.Tick(Time.unscaledDeltaTime, away);
         }
 
+        readonly IdleBlink idleBlink = new IdleBlink();
+
+        // The same for all characters.
+        public bool Blinks
+        {
+            get => !daily.blinkOff;
+            set
+            {
+                if (value == Blinks) return;
+                daily.blinkOff = !value;
+                if (store != null) PreferencesNotSaved = !store.SaveDaily(daily);
+            }
+        }
+
+        // Whenever there is no face to follow: before the start, paused, with the microphone alone, or out of sight.
+        // Eyes that close because nobody is there stay closed.
+        void TickBlink()
+        {
+            var face = TrackingFace;
+            bool unseen = !face.Active ? Automatic : !face.Calibrating && !face.Study.Busy &&
+                (face.Motion.State == FaceState.Waiting || face.Motion.State == FaceState.Lost);
+            idleBlink.Tick(Time.unscaledDeltaTime, Blinks && unseen && doze.Closed == 0);
+            float closed = idleBlink.Closed;
+            if (face.Active || !Automatic || (Left == closed && Right == closed)) return;
+            Left = Right = closed;
+            eyesDirty = true;
+        }
+
+        // The only place that adds to tracked eyelids. Whatever closes them most decides, so nothing can open them.
         void CloseEyes(float[] face)
         {
-            if (doze.Closed == 0) return;
+            float closed = Mathf.Max(doze.Closed, idleBlink.Closed * mixer.Free(FacePart.Blink));
+            if (closed == 0) return;
             for (var lid = FaceChannel.EyeBlinkLeft; lid <= FaceChannel.EyeBlinkRight; lid++)
-            {
-                var rule = TrackingFace.Motion.Profile.rules[(int)lid];
-                if (rule.enabled) face[(int)lid] = Mathf.Max(face[(int)lid], doze.Closed * rule.limit);
-            }
+                face[(int)lid] = Mathf.Max(face[(int)lid], Lid(lid, closed));
+        }
+
+        // As far as the same movement of the performer would close it.
+        float Lid(FaceChannel lid, float closed)
+        {
+            var rule = TrackingFace.Motion.Profile.rules[(int)lid];
+            return rule.enabled ? Mathf.Min(rule.limit, closed * rule.gain) : 0;
         }
     }
 }

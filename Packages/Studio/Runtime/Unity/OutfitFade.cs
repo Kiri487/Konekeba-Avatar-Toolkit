@@ -268,9 +268,14 @@ namespace Studio.Validation
         {
             var old = fadeOutfits ? OutfitFade.Look(Parts) : null;
             Parts.Apply(outfit.parts, outfit.Off);
+            UncoverShapes();
             Shapes?.Apply(outfit.shapes);
             Shapes?.ApplyFace(FaceIn(worn.Character, outfit), TrackingFace.Rig.Map);
             Materials?.Apply(worn.Character, outfit);
+            Clothes?.Arrange(outfit.garments);
+            // Each outfit has its own record of the same thing.
+            foreach (var part in Parts.Items.Where(p => p.Garment != null))
+                part.Garment = outfit.garments.Find(g => g.Key == part.Garment.Key) ?? part.Garment;
             if (old != null) (fade ??= new OutfitFade(() => FadeClock)).Begin(old, Parts);
         }
 

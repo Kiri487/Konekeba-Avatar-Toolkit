@@ -102,47 +102,6 @@ namespace Studio.Validation
             }
         }
 
-        [Serializable]
-        sealed class SpaceRecord
-        {
-            public int version;
-            public string identity, payload, checksum;
-        }
-
-        SpatialProfile ReadSpace(string file, string id)
-        {
-            if (new FileInfo(file).Length > 32768) throw new InvalidDataException();
-            var data = JsonUtility.FromJson<SpaceRecord>(File.ReadAllText(file));
-            if (data == null) throw new InvalidDataException();
-            if (data.version > 1) throw new NewerVersionException();
-            if (data.version != 1 || data.identity != id || string.IsNullOrEmpty(data.payload) ||
-                data.checksum != Fingerprint(Encoding.UTF8.GetBytes(data.payload))) throw new InvalidDataException();
-            var profile = JsonUtility.FromJson<SpatialProfile>(data.payload);
-            if (profile?.Valid() != true) throw new InvalidDataException();
-            return profile;
-        }
-
-        internal SpatialProfile LoadSpace(string id)
-        {
-            if (string.IsNullOrEmpty(id)) return null;
-            try { return ReadWithBackup(FileFor("space-" + id), id, ReadSpace, out _); }
-            catch (Exception) { return null; }
-        }
-
-        internal bool SaveSpace(string id, SpatialProfile profile)
-        {
-            if (string.IsNullOrEmpty(id) || !profile.Valid()) return false;
-            try
-            {
-                string payload = JsonUtility.ToJson(profile);
-                var data = new SpaceRecord { version = 1, identity = id, payload = payload,
-                    checksum = Fingerprint(Encoding.UTF8.GetBytes(payload)) };
-                WriteValidated(FileFor("space-" + id), id, JsonUtility.ToJson(data), ReadSpace);
-                return true;
-            }
-            catch (Exception) { return false; }
-        }
-
         static int Version(string id) => id.StartsWith("avatar-") ? 8 : 6;
 
         // V1 ended with three angles immediately after the native coefficients.

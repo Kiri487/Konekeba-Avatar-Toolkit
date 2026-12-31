@@ -34,7 +34,7 @@ namespace Studio.Tests
             Shape("eye_half_right", 0, .6f);
             Shape("eye_single", .6f, .6f);
             Shape("eye_slant", .1f, .1f, 1);
-            Shape("eye_wide", -.4f, -.4f);
+            Shape("eye_round", -.4f, -.4f);
             skin.sharedMesh = mesh;
             var found = ExpressionBinding.Scan(root.transform);
             map = new FaceMap(found, ExpressionBinding.Map(found, null), new FaceProfile(), false, false, false);
@@ -115,7 +115,7 @@ namespace Studio.Tests
         }
 
         [TestCase("eye_slant")]
-        [TestCase("eye_wide")]
+        [TestCase("eye_round")]
         public void OtherEyeShapesStayWhileTheEyesClose(string name)
         {
             Rest(name, 80);

@@ -73,13 +73,47 @@ namespace Studio
             Offset(faceLift) && Offset(shoulderSpread) && Offset(shoulderLift);
     }
 
+    // The last one is no part of the rebound: the iris while the eyes are wide open.
+    public enum ReboundPart { Lids, Bigger, Smaller, Wide }
+
+    [Serializable]
+    public sealed class ReboundShape
+    {
+        public const float Most = 3;
+        public string left = "", right = "";
+        public float amount = 1;
+        public bool Valid => !string.IsNullOrEmpty(left) && !string.IsNullOrEmpty(right) && left.Length <= 2048 && right.Length <= 2048 &&
+            amount >= 0 && amount <= Most;
+    }
+
+    // Without a choice, shapes with known names are used.
+    [Serializable]
+    public sealed class ReboundShapes
+    {
+        public const int MaxShapes = 8;
+        public bool chosen;
+        public ReboundShape[] shapes = Array.Empty<ReboundShape>();
+        public bool Valid => shapes != null && shapes.Length <= MaxShapes && Array.TrueForAll(shapes, s => s?.Valid == true);
+
+        public bool Same(ReboundShapes other)
+        {
+            if (chosen != other.chosen || shapes.Length != other.shapes.Length) return false;
+            for (int i = 0; i < shapes.Length; i++)
+                if (shapes[i].left != other.shapes[i].left || shapes[i].right != other.shapes[i].right || shapes[i].amount != other.shapes[i].amount) return false;
+            return true;
+        }
+    }
+
     [Serializable]
     public sealed class EyeReboundSettings
     {
         public bool enabled = true;
         public float duration = .429f, lid = 68, expansion = 80, compression = 8, second = 100;
+        public ReboundShapes lids = new ReboundShapes(), bigger = new ReboundShapes(), smaller = new ReboundShapes();
 
-        public bool Valid => duration >= .18f && duration <= .8f && lid >= 0 && lid <= 100 &&
+        public ReboundShapes Of(ReboundPart part) => part == ReboundPart.Lids ? lids : part == ReboundPart.Bigger ? bigger : smaller;
+
+        public bool Valid => lids?.Valid == true && bigger?.Valid == true && smaller?.Valid == true && duration >= .18f && duration <= .8f && lid >= 0 && lid <= 100 &&
             expansion >= 0 && expansion <= 100 && compression >= 0 && compression <= 20 &&
             second >= 0 && second <= 200;
     }
@@ -88,26 +122,23 @@ namespace Studio
     public sealed class FaceProfile
     {
         public FaceRule[] rules = Defaults();
+        // The shape and amount for an E, which has no channel of its own.
+        public FaceRule mid = new FaceRule();
+        public FaceRule RuleFor(FaceChannel channel) => channel == FaceChannel.Count ? mid : rules[(int)channel];
         public float hold = .3f, fade = .5f, smooth = .065f;
 
         public float neckShare = .23f, gazeSmooth = .065f;
         public bool gazeEnabled = true;
+        // How far the iris shrinks while the eyes are wide open, with the shape that is known by its name.
+        public bool wideIris = true;
+        public float wideIrisAmount = 1;
+        // Chosen ones have their own amounts.
+        public ReboundShapes wideShapes = new ReboundShapes();
+        public ReboundShapes ShapesOf(ReboundPart part) => part == ReboundPart.Wide ? wideShapes : rebound.Of(part);
         public ArmSettings arms = new ArmSettings();
         public HandSettings fingers = new HandSettings();
         public EyeReboundSettings rebound = new EyeReboundSettings();
         public SurfaceAdjust surface = new SurfaceAdjust();
-
-        public void HeadPreset(bool original)
-        {
-            for (int i = FaceMotion.Angles; i < FaceMotion.Size; i++)
-            {
-                var rule = rules[i];
-                rule.gain = original ? 1 : DefaultGain(i);
-                rule.curve = rule.limit = 1;
-                rule.dead = original ? 0 : .035f;
-                rule.enabled = true;
-            }
-        }
 
         static float DefaultGain(int i) => i == (int)FaceChannel.Yaw ? 1.35f : 1.2f;
 
@@ -121,8 +152,8 @@ namespace Studio
 
         public bool Valid()
         {
-            if (rebound?.Valid != true || surface?.Valid != true || arms?.Valid() != true || fingers?.Valid != true || rules == null || rules.Length != FaceMotion.Size || !(hold >= 0 && hold <= 2 &&
-                neckShare >= 0 && neckShare <= 1 && gazeSmooth >= 0 && gazeSmooth <= .5f &&
+            if (rebound?.Valid != true || wideShapes?.Valid != true || mid?.Valid != true || surface?.Valid != true || arms?.Valid() != true || fingers?.Valid != true || rules == null || rules.Length != FaceMotion.Size || !(hold >= 0 && hold <= 2 &&
+                neckShare >= 0 && neckShare <= 1 && wideIrisAmount >= 0 && wideIrisAmount <= 1 && gazeSmooth >= 0 && gazeSmooth <= .5f &&
                 fade >= .05f && fade <= 3 && smooth >= 0 && smooth <= .5f)) return false;
             foreach (var rule in rules) if (rule == null || !rule.Valid) return false;
             return true;
@@ -232,7 +263,6 @@ namespace Studio
         }
 
         public static bool Gaze(int i) => i >= (int)FaceChannel.EyeLookDownLeft && i <= (int)FaceChannel.EyeLookUpRight;
-        public static bool Horizontal(int i) => i >= (int)FaceChannel.EyeLookInLeft && i <= (int)FaceChannel.EyeLookOutRight;
         public static float Cap(int i) => i == (int)FaceChannel.Yaw ? 65 : i == (int)FaceChannel.Roll ? 35 : 45;
         public static float Clamp(float f) => Math.Max(0, Math.Min(1, f));
 
