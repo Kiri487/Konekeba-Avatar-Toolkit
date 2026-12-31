@@ -8,8 +8,10 @@ namespace Studio
     {
         // Empty until recorded.
         public float[] rest = Array.Empty<float>(), face = Array.Empty<float>();
-        // How little of the face is already enough, 0 to 1.
+        // Only read, from files of 0.1.0: how little of the face is already enough, 0 to 1.
         public float sense = .5f;
+        // How alike the face must be before it counts, 0 to 1. Below 0 until it was set.
+        public float enter = -1;
         // Kept, but switches nothing.
         public bool off;
 
@@ -20,19 +22,20 @@ namespace Studio
         public const float Twin = .55f;
 
         public bool Recorded => face?.Length == FaceMotion.Size;
-        public float Enter => .85f - .5f * sense;
-        public float Leave => Enter - .15f;
+        public float Enter => enter >= 0 ? enter : .85f - .5f * sense;
+        // Never below the resting face, or a low level would hold on to its expression for good.
+        public float Leave => Math.Max(Enter - .15f, Enter / 2);
         // Tells it from the resting face, also with the mouth busy talking.
         public bool Clear => Recorded && Math.Sqrt(Size(false)) >= Least;
         public bool WorksSpeaking => Recorded && Certain(true, Size(true));
 
         public bool Valid()
         {
-            if (!(sense >= 0 && sense <= 1) || rest == null || face == null || rest.Length != face.Length) return false;
+            if (!(sense >= 0 && sense <= 1) || !(enter <= 1) || rest == null || face == null || rest.Length != face.Length) return false;
             return face.Length == 0 || (face.Length == FaceMotion.Size && FaceMotion.Valid(rest) && FaceMotion.Valid(face));
         }
 
-        public FaceSample Copy() => new FaceSample { rest = (float[])rest.Clone(), face = (float[])face.Clone(), sense = sense, off = off };
+        public FaceSample Copy() => new FaceSample { rest = (float[])rest.Clone(), face = (float[])face.Clone(), sense = sense, enter = enter, off = off };
 
         // The gaze and the head move all the time and say nothing about the face.
         static bool Used(int i) => i < FaceMotion.Geometry && FaceMotion.Active((FaceChannel)i) && !FaceMotion.Gaze(i);

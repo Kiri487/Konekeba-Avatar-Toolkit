@@ -51,6 +51,51 @@ namespace Studio.Validation.Tests
             Assert.AreEqual(1, brows.Likeness(talking, true).Value, .01f);
         }
 
+        [Test] public void TheTriggerLevelGoesAllTheWayAndOldFilesKeepTheirs()
+        {
+            foreach (float level in new[] { 0f, .1f, 1f })
+            {
+                var sample = Record(Smile());
+                sample.enter = level;
+                Assert.True(sample.Valid());
+                Assert.AreEqual(level, sample.Enter);
+                Assert.AreEqual(level, UnityEngine.JsonUtility.FromJson<FaceSample>(UnityEngine.JsonUtility.ToJson(sample.Copy())).Enter);
+            }
+            foreach (var (sense, level) in new[] { (0f, .85f), (.5f, .6f), (1f, .35f) })
+                Assert.AreEqual(level, UnityEngine.JsonUtility.FromJson<Holder>("{\"sample\":{\"sense\":" + sense.ToString(System.Globalization.CultureInfo.InvariantCulture) + "}}").sample.Enter, .0001f);
+            var always = Record(Smile());
+            always.enter = 0;
+            var chooser = new FaceChooser();
+            Run(chooser, new[] { always }, Face(), 1);
+            Assert.AreSame(always, chooser.Current, "0 means always");
+        }
+
+        [Test] public void EveryLevelCanBeReachedAndLetGoAgain([Values(.01f, .15f, .16f, .3f, .99f, 1f)] float level, [Values(30, 60)] int rate)
+        {
+            var sample = Record(Smile());
+            sample.enter = level;
+            var one = new[] { sample };
+            var chooser = new FaceChooser();
+            void For(float[] now, float seconds)
+            {
+                for (int i = 0; i < seconds * rate; i++) chooser.Tick(one, now, false, true, 1f / rate);
+            }
+            for (int again = 0; again < 2; again++)
+            {
+                For(Face(), 2);
+                Assert.IsNull(chooser.Current, "Let go");
+                For(Smile(), 2);
+                Assert.AreSame(sample, chooser.Current, "Reached");
+            }
+            chooser.Cancel();
+            For(Face(), 2);
+            For(Smile(), 2);
+            Assert.AreSame(sample, chooser.Current, "Ready again after it was taken off by hand");
+            Assert.AreEqual(Math.Max(level - .15f, level / 2), sample.Leave, .0001f);
+        }
+
+        [Serializable] sealed class Holder { public FaceSample sample = new FaceSample(); }
+
         static void Run(FaceChooser chooser, FaceSample[] samples, float[] now, float seconds, bool speaking = false, bool free = true)
         {
             for (int i = 0; i < seconds * 60; i++) chooser.Tick(samples, now, speaking, free, 1 / 60f);
@@ -80,7 +125,7 @@ namespace Studio.Validation.Tests
             Assert.IsNull(chooser.Current);
             Run(chooser, both, Smile(.6f * (smile.Enter - .07f)), 1);
             Assert.IsNull(chooser.Current);
-            smile.sense = 1;
+            smile.enter = .35f;
             Run(chooser, both, Smile(.36f), 1);
             Assert.AreSame(smile, chooser.Current, "Less is enough");
         }

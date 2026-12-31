@@ -6,28 +6,31 @@ namespace Studio.Validation
 {
     public enum HotkeyAction { FullBody, HalfBody, CloseUp, Pause, Center, Hide }
 
-    // What a key does: a fixed action, one stance or movement, one expression, or, without any, switching all expressions off.
+    // What a key does: a fixed action, an added framing, one stance or movement, one expression, or, without any, switching all expressions off.
     public readonly struct HotkeySlot : IEquatable<HotkeySlot>
     {
         public readonly HotkeyAction? Action;
         public readonly Stance? Stance;
         public readonly MotionEntry Motion;
         public readonly Expression Expression;
+        public readonly ShotSlot Shot;
         public static readonly HotkeySlot NoExpression = default;
 
-        public bool OfExpressions => Action == null && !OfBody;
+        public bool OfLive => Action != null || Shot != null;
+        public bool OfExpressions => !OfLive && !OfBody;
         public bool OfBody => Stance != null || Motion != null;
 
-        HotkeySlot(HotkeyAction? action, Stance? stance, MotionEntry motion, Expression expression) =>
-            (Action, Stance, Motion, Expression) = (action, stance, motion, expression);
+        HotkeySlot(HotkeyAction? action, Stance? stance, MotionEntry motion, Expression expression, ShotSlot shot = null) =>
+            (Action, Stance, Motion, Expression, Shot) = (action, stance, motion, expression, shot);
         public static implicit operator HotkeySlot(HotkeyAction action) => new HotkeySlot(action, null, null, null);
         public static implicit operator HotkeySlot(Stance stance) => new HotkeySlot(null, stance, null, null);
         public static implicit operator HotkeySlot(MotionEntry motion) => new HotkeySlot(null, null, motion, null);
         public static implicit operator HotkeySlot(Expression expression) => new HotkeySlot(null, null, null, expression);
-        public bool Equals(HotkeySlot other) => Action == other.Action && Stance == other.Stance && Motion == other.Motion && Expression == other.Expression;
+        public static implicit operator HotkeySlot(ShotSlot shot) => new HotkeySlot(null, null, null, null, shot);
+        public bool Equals(HotkeySlot other) => Action == other.Action && Stance == other.Stance && Motion == other.Motion && Expression == other.Expression && Shot == other.Shot;
         public override bool Equals(object other) => other is HotkeySlot slot && Equals(slot);
-        public override int GetHashCode() => Action.GetHashCode() ^ (Stance.GetHashCode() << 8) ^ (Motion?.GetHashCode() ?? 0) ^ (Expression?.GetHashCode() ?? 0);
-        public override string ToString() => Action?.ToString() ?? Stance?.ToString() ?? Motion?.name ?? Expression?.name ?? nameof(NoExpression);
+        public override int GetHashCode() => Action.GetHashCode() ^ (Stance.GetHashCode() << 8) ^ (Motion?.GetHashCode() ?? 0) ^ (Expression?.GetHashCode() ?? 0) ^ (Shot?.GetHashCode() ?? 0);
+        public override string ToString() => Action?.ToString() ?? Stance?.ToString() ?? Motion?.name ?? Expression?.name ?? Shot?.name ?? nameof(NoExpression);
     }
 
     // A Windows virtual key with modifiers. No key means the action was cleared.

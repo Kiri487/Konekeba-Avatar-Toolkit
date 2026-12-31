@@ -90,7 +90,6 @@ namespace Studio.Validation.Tests
                 using var s = new FaceSession(binding,Vector3.forward,timer,new FaceStore(dir));
                 var h = new HumanoidHands(animator);
                 h.Bind(1.6f);
-                Assert.True(h.UnifiedXY && h.UnifiedPalms);
                 s.Open();
                 s.SelectSource(true);
                 s.SetPoseTracking(true);
@@ -152,6 +151,7 @@ namespace Studio.Validation.Tests
                 var files = study.Files();
                 Assert.AreEqual(5,files.Length);
                 StringAssert.Contains("合掌",ArmStudy.ClipLabel(files[0]));
+                StringAssert.DoesNotContain("/",ArmStudy.ClipLabel(files[0]),"It would open a submenu");
                 study.Begin(s,h,ArmClips.Contact);
                 StringAssert.Contains("左肩",study.Instruction);
                 for (int i=0;i<2000 && study.Busy;i++) Step();
@@ -209,26 +209,6 @@ namespace Studio.Validation.Tests
                 Assert.False(study.Busy || h.Tracking);
                 StringAssert.Contains("重播完成",study.Status);
                 Assert.Less(study.WristDifferenceMm,.5,study.Status);
-                // Keep the old nose/ear reference regression isolated from the live session.
-                void CheckReference(byte[] trace, bool expected)
-                {
-                    var probe = new ArmTrace.Reader(trace);
-                    var torso = new TorsoMotion();
-                    torso.Begin(1);
-                    h.UnifiedXY = h.UnifiedPalms = false;
-                    while (probe.ReadDue(5))
-                    {
-                        torso.Tick(probe.Pose,probe.Time,probe.Delta,probe.Mirror);
-                        h.Track(probe.Pose,probe.Time,torso,probe.Mirror,s.Motion.Profile.arms,
-                            probe.Delta,probe.Hands,s.Fingers,aspect:probe.Aspect,nearHeadXY:true);
-                    }
-                    Assert.True(torso.Calibrated && h.Tracking);
-                    Assert.AreEqual(expected,h.HeadReferenceReady);
-                    h.Select(HandPose.Reset);
-                    h.UnifiedXY = h.UnifiedPalms = true;
-                }
-                CheckReference(File.ReadAllBytes(Path.Combine(study.Folder,contact)),true);
-                CheckReference(bytes,false);
                 study.Play(s,h,contact);
                 timer.Advance(5);
                 s.ApplyHands(h,.02f);

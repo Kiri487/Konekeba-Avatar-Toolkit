@@ -58,7 +58,7 @@ namespace Studio.Validation.Tests
                 }
                 yield return Panel();
                 const BindingFlags Hidden = BindingFlags.Instance | BindingFlags.NonPublic;
-                void Drop() => windowType.GetMethod("AddModel", Hidden).Invoke(window, new object[] { null, file });
+                void Drop() => windowType.GetMethod("AddModel", Hidden).Invoke(window, new object[] { null, file, GarmentKind.Unset });
                 string Hint() => ((Label)windowType.GetField("wardrobeHint", Hidden).GetValue(window)).text;
 
                 // As imported by Unity it cannot be tracked. The panel says what to set and leaves the file alone.

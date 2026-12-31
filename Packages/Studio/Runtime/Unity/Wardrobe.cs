@@ -69,16 +69,22 @@ namespace Studio.Validation
         public bool ownFace;
         public List<ShapeState> face = new List<ShapeState>();
 
-        internal IEnumerable<string> Off => garments.Where(g => g.off).Select(g => g.guid);
+        internal IEnumerable<string> Off => garments.Where(g => g.off).Select(g => g.Key);
 
-        internal bool SameModel(Outfit other) => SameBase(other) &&
-            garments.Select(g => g.guid).SequenceEqual(other.garments.Select(g => g.guid));
+        internal bool SameModel(Outfit other) => SameBase(other) && Same(garments, other.garments);
+
+        // Props are everywhere, so they say nothing about an outfit.
+        internal bool SameClothes(Outfit other) => SameBase(other) &&
+            Same(garments.Where(g => g.kind != GarmentKind.Prop), other.garments.Where(g => g.kind != GarmentKind.Prop));
+
+        static bool Same(IEnumerable<Garment> a, IEnumerable<Garment> b) => new HashSet<(string, string, string)>(a.Select(g => (g.guid, g.Key, g.at ?? "")))
+            .SetEquals(b.Select(g => (g.guid, g.Key, g.at ?? "")));
 
         // The same model, whatever clothes were added to it.
         internal bool SameBase(Outfit other) => guid == other.guid && string.Equals(path, other.path, StringComparison.OrdinalIgnoreCase);
 
         internal bool Valid() => Wardrobe.ValidId(id) && Wardrobe.ValidName(name) && identity != null &&
-            (physics == null || physics.Valid()) && garments != null && garments.All(g => g?.Valid() == true) && Wardrobe.ValidKeys(garments.Select(g => g.guid)) &&
+            (physics == null || physics.Valid()) && garments != null && garments.All(g => g?.Valid() == true) && Wardrobe.ValidKeys(garments.Select(g => g.Key)) &&
             Wardrobe.ValidShapes(shapes) && Wardrobe.ValidShapes(face) && MaterialChange.Valid(materials) &&
             ownMaterials != null && Wardrobe.ValidKeys(ownMaterials) &&
             parts != null && Wardrobe.ValidKeys(parts.Select(p => p?.key)) &&
@@ -118,6 +124,8 @@ namespace Studio.Validation
     {
         public const int MaxName = 40;
         internal const int MaxKey = 2048, MaxShape = 1000;
+        // Versions before 2 knew each asset only once in an outfit, and would take such a list for a damaged one.
+        internal const int Newest = 2;
         public int version = 1;
         // The active character, or empty when a model outside the wardrobe was shown last.
         public string character = "";
@@ -137,7 +145,7 @@ namespace Studio.Validation
 
         internal bool Valid()
         {
-            if (version != 1 || character == null || characters == null) return false;
+            if (version < 1 || version > Newest || character == null || characters == null) return false;
             var ids = new HashSet<string>();
             foreach (var c in characters)
                 if (c?.outfits == null || !ValidId(c.id) || !ids.Add(c.id) || !ValidName(c.name) || c.Current == null ||
@@ -168,12 +176,14 @@ namespace Studio.Validation
     public sealed partial class FaceStore
     {
         const string WardrobeId = "wardrobe";
+        // Only keeps out files that are no wardrobe. Props are kept in every outfit, so a real one can go far beyond 1 MB.
+        const long MaxWardrobe = 16 * 1024 * 1024;
 
         static Wardrobe ReadWardrobe(string file, string id)
         {
-            if (new FileInfo(file).Length > 1024 * 1024) throw new InvalidDataException();
+            if (new FileInfo(file).Length > MaxWardrobe) throw new InvalidDataException();
             var data = JsonUtility.FromJson<Wardrobe>(File.ReadAllText(file));
-            if (data?.version > 1) throw new NewerVersionException();
+            if (data?.version > Wardrobe.Newest) throw new NewerVersionException();
             // A damaged key or recording must not discard the wardrobe. Neither must a damaged breath or stance.
             foreach (var expression in data?.characters?.Where(c => c?.expressions != null).SelectMany(c => c.expressions) ?? new Expression[0])
             {
@@ -189,7 +199,16 @@ namespace Studio.Validation
                 character.motion ??= "";
                 if (character.outfits != null)
                     foreach (var outfit in character.outfits)
+                    {
                         if (outfit?.physics != null && !outfit.physics.Valid()) outfit.physics = null;
+                        foreach (var garment in outfit?.garments?.Where(g => g != null && !Enum.IsDefined(typeof(GarmentKind), g.kind)) ?? new Garment[0]) garment.kind = GarmentKind.Unset;
+                        foreach (var garment in outfit?.garments ?? new List<Garment>())
+                        {
+                            if (garment?.ValidPlace() == false) garment.PlaceLike(new Garment { at = Garment.ValidPlace(garment.at) ? garment.at : "" });
+                            // A prop never follows the skeleton. Without a place it would keep every outfit from loading.
+                            if (garment?.Placed == false && AvatarPreview.IsProp(garment)) garment.at = Garment.Beside;
+                        }
+                    }
             }
             if (data?.Valid() != true) throw new InvalidDataException();
             return data;
@@ -227,6 +246,7 @@ namespace Studio.Validation
         public bool SaveWardrobe(Wardrobe data)
         {
             if (data?.Valid() != true) return false;
+            data.version = data.characters.Exists(c => c.outfits.Exists(o => o.garments.Exists(g => !string.IsNullOrEmpty(g.id)))) ? 2 : 1;
             try
             {
                 WriteValidated(FileFor(WardrobeId), WardrobeId, JsonUtility.ToJson(data), ReadWardrobe);

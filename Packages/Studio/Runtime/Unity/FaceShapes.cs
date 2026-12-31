@@ -11,6 +11,8 @@ namespace Studio.Validation
         readonly Dictionary<string, BodyShape> byKey = new Dictionary<string, BodyShape>();
         // Everything on the meshes that carry the expressions, in the order of their author.
         public IReadOnlyList<BodyShape> Face => face;
+        // Shapes for speech and blinking that are in no list, but may be tracked, and how the model has them at rest.
+        internal readonly List<(SkinnedMeshRenderer skin, int index, float rest)> Visemes = new List<(SkinnedMeshRenderer, int, float)>();
 
         internal BodyShape FindFace(string key) => byKey.TryGetValue(key, out var shape) ? shape : null;
 
@@ -34,6 +36,7 @@ namespace Studio.Validation
                         int index = i;
                         var name = skin.sharedMesh.GetBlendShapeName(i);
                         if (ShapeNames.Heading(name)) heading = ShapeNames.Title(name);
+                        if (ShapeNames.Viseme(name)) Visemes.Add((skin, i, skin.GetBlendShapeWeight(i)));
                         if (ShapeNames.Heading(name) || ShapeNames.Viseme(name) ||
                             items.Exists(s => s.Targets.Concat(s.Followers).Contains((skin, index)))) continue;
                         Add(own, part, skin, i, ShapeKind.Face);
@@ -93,6 +96,7 @@ namespace Studio.Validation
             var state = ChosenFace(shape);
             if (state == null) WornFace.Add(state = new ShapeState { key = shape.Key });
             else if (value == shape.Value) return;
+            UncoverShapes();
             Shapes.Set(shape, value);
             state.value = shape.Value;
             ShapesLater();
@@ -103,6 +107,7 @@ namespace Studio.Validation
         {
             if (reload || ChosenFace(shape) == null || Shapes?.Face.Contains(shape) != true) return;
             WornFace.RemoveAll(f => f.key == shape.Key);
+            UncoverShapes();
             Shapes.Set(shape, shape.Original);
             ShapesLater();
         }
@@ -112,7 +117,14 @@ namespace Studio.Validation
         {
             if (Shapes == null || TrackingFace.Rig.Map == faceMap) return;
             faceMap = TrackingFace.Rig.Map;
-            Shapes.ApplyFace(WornFace, faceMap);
+            ShowFace();
+        }
+
+        // What is only being looked at goes first. Otherwise the weight from before it would come back over the new one.
+        void ShowFace()
+        {
+            UncoverShapes();
+            Shapes?.ApplyFace(WornFace, TrackingFace.Rig.Map);
         }
 
         // Everything back to the model itself.
@@ -176,7 +188,7 @@ namespace Studio.Validation
 
         void FaceChanged()
         {
-            Shapes.ApplyFace(WornFace, TrackingFace.Rig.Map);
+            ShowFace();
             ShapesLater();
         }
 
@@ -189,8 +201,9 @@ namespace Studio.Validation
             var face = CopyFace(FaceIn(from, from.Current));
             WornFace.Clear();
             WornFace.AddRange(face);
-            Shapes?.ApplyFace(WornFace, TrackingFace.Rig.Map);
+            ShowFace();
             PictureLater();
+            FinishLook();
         }
     }
 }

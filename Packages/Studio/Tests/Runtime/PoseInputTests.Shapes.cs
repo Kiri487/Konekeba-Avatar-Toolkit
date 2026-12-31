@@ -69,9 +69,14 @@ namespace Studio.Validation.Tests
                 float bottom = 0, top = 0;
                 IEnumerator Mark(object what)
                 {
-                    preview.Marked = what;
-                    yield return null;
-                    yield return null;
+                    // An open control window clears the mark once, when it finds this model.
+                    for (int tries = 0; tries < 5; tries++)
+                    {
+                        preview.Marked = what;
+                        yield return null;
+                        yield return null;
+                        if (preview.Marked == what) break;
+                    }
                     (bottom, top) = (1, 0);
                     foreach (var camera in Camera.allCameras.Where(c => c.commandBufferCount > 0))
                     {
@@ -249,6 +254,22 @@ namespace Studio.Validation.Tests
                 preview.Wear(character, copy);
                 Assert.AreEqual(25, Weight("Body_Base", "Leg_slim"));
 
+                // The same while the shape is being looked at. The end of that brings nothing old back.
+                IEnumerator Looking(Action change, float expected)
+                {
+                    preview.TryShape(Shape("Leg_slim"));
+                    yield return Frames();
+                    Assert.AreEqual(Shape("Leg_slim").Max, Weight("Body_Base", "Leg_slim"));
+                    change();
+                    preview.TryShape(null);
+                    yield return Frames();
+                    Assert.AreEqual((expected, expected), (Weight("Body_Base", "Leg_slim"), Shape("Leg_slim").Value));
+                }
+                yield return Looking(() => preview.SetShape(Shape("Leg_slim"), 35), 35);
+                yield return Looking(() => preview.Wear(character, plain), 60);
+                yield return Looking(() => preview.Wear(character, copy), 35);
+                yield return Looking(() => preview.SetShape(Shape("Leg_slim"), 25), 25);
+
                 // Clothes start from the figure of their base and follow it, but keep their own cut.
                 Assert.True(preview.Dress(character, copy, "Pants", pants, false));
                 yield return Frames();
@@ -383,7 +404,6 @@ namespace Studio.Validation.Tests
                 Assert.AreEqual(0, tuneChest.value);
                 // Also in the narrowest window, name, slider and number share one line.
                 window.GetType().GetMethod("Select", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic) .Invoke(window, new object[] { 4 });
-                Press("wardrobe-page-1");
                 window.position = new Rect(window.position.position, window.minSize);
                 yield return Panel();
                 Rect line = knee.parent.worldBound, name = tuneKnee.labelElement.worldBound, track = tuneKnee.Q(className: "unity-base-slider__drag-container").worldBound,
@@ -420,6 +440,8 @@ namespace Studio.Validation.Tests
                 Assert.AreEqual(100, Weight("Body_Base", "Chest_OFF"));
                 Press("shrink-tune");
                 Press("shrink-reset");
+                Assert.AreEqual(100, Weight("Body_Base", "Chest_OFF"), "Asked first");
+                Press("question-yes");
                 yield return Panel();
                 Assert.AreEqual(50, Weight("Body_Base", "Knee_OFF_R"));
                 Assert.AreEqual(0, Weight("Body_Base", "Chest_OFF"));
@@ -435,6 +457,7 @@ namespace Studio.Validation.Tests
                 yield return Panel();
                 Press("shrink-tune");
                 Press("figure-reset");
+                Press("question-yes");
                 yield return Panel();
                 Assert.False(Shown(root.Q("figure-reset")));
                 Assert.AreEqual(60, Weight("Body_Base", "Leg_slim"));
@@ -508,7 +531,6 @@ namespace Studio.Validation.Tests
                 // Only shapes in use are listed. Others are found by name. Rows are only made on a visible page.
                 window.GetType().GetMethod("Select", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
                     .Invoke(window, new object[] { 4 });
-                Press("wardrobe-page-1");
                 var fold = root.Q<Foldout>("face");
                 Assert.False(fold.value);
                 Assert.IsNull(root.Q("face-search"));
@@ -526,7 +548,30 @@ namespace Studio.Validation.Tests
                 Assert.AreEqual("tare left", root.Q<TextField>("face-search").value, "The search stays open");
                 root.Q<Slider>("shape-eye_tare_left").value = 25;
                 Assert.AreEqual(25, Weight("Face", "eye_tare_left"));
+                // Changed while it is being looked at, the new value stays afterwards.
+                var looked = preview.Shapes.Face.Single(s => s.Name == "eye_tare_left");
+                preview.TryShape(looked);
+                yield return Frames();
+                Assert.AreEqual(looked.Max, Weight("Face", "eye_tare_left"));
+                root.Q<Slider>("shape-eye_tare_left").value = 40;
+                yield return Frames();
+                Assert.AreEqual(looked.Max, Weight("Face", "eye_tare_left"), "Still looked at");
+                preview.TryShape(null);
+                yield return Frames();
+                Assert.AreEqual((40f, 40f), (Weight("Face", "eye_tare_left"), looked.Value));
+                preview.TryShape(looked);
+                yield return Frames();
+                var kept = preview.RememberFace();
+                root.Q<Slider>("shape-eye_tare_left").value = 60;
+                yield return Frames();
+                Assert.True(preview.RecallFace(kept));
+                preview.TryShape(null);
+                yield return Frames();
+                Assert.AreEqual(40, Weight("Face", "eye_tare_left"), "The whole face at once, too");
+                preview.TryShape(looked);
+                yield return Frames();
                 Press("face-remove-eye_tare_left");
+                preview.TryShape(null);
                 yield return Panel();
                 Assert.AreEqual(0, Weight("Face", "eye_tare_left"));
                 Assert.IsNull(root.Q("shape-eye_tare_left"));
@@ -596,7 +641,10 @@ namespace Studio.Validation.Tests
                 held.value = 55;
                 yield return Panel();
                 yield return Panel();
-                Assert.Greater(preview.PictureVersion, pictures);
+                Assert.AreEqual(pictures, preview.PictureVersion, "Not while it is being changed");
+                preview.FinishLook();
+                yield return Panel();
+                Assert.AreEqual(pictures + 1, preview.PictureVersion);
                 Assert.AreSame(held, root.Q<Slider>("shape-eye_tare"));
 
                 // Taking the clothes out forgets their shapes.

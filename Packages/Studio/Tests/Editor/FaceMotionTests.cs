@@ -34,10 +34,10 @@ namespace Studio.Tests
             m.Tick(.02, .02f);
             Assert.AreEqual(-8, m.Target[y], .001f);
             Assert.AreEqual(12, m.Target[p], .001f);
-            m.Profile.HeadPreset(true);
+            PlainHead(m);
             m.Tick(.04, .02f);
             Assert.AreEqual(-10, m.Target[y], .001f);
-            m.Profile.HeadPreset(false);
+            foreach (int i in new[] { p, y, r }) m.Profile.rules[i] = new FaceMotion().Profile.rules[i];
             raw[p] = raw[y] = raw[r] = 1.5f;
             m.Accept(0, 2, .06, .06, raw);
             float before = m.Output[y];
@@ -229,6 +229,20 @@ namespace Studio.Tests
                 File.WriteAllText(file, "{}");
                 Assert.AreEqual("Recovered backup", store.Load(id, m));
                 Assert.AreEqual(.429f, m.Profile.rebound.duration);
+                eye = m.Profile.rebound;
+                Assert.False(eye.lids.chosen);
+                eye.bigger = new ReboundShapes { chosen = true, shapes = new[] { new ReboundShape { left = "Face | big", right = "Face | big", amount = .4f } } };
+                Assert.AreEqual(FaceStore.Saved, store.Save(id, m));
+                Assert.AreEqual("Loaded", store.Load(id, m));
+                Assert.True(m.Profile.rebound.bigger.Same(eye.bigger));
+                Assert.False(m.Profile.rebound.bigger.Same(m.Profile.rebound.smaller));
+                Assert.False(m.Profile.wideShapes.chosen);
+                m.Profile.wideShapes = eye.bigger;
+                Assert.AreEqual(FaceStore.Saved, store.Save(id, m));
+                Assert.AreEqual("Loaded", store.Load(id, m));
+                Assert.True(m.Profile.wideShapes.Same(eye.bigger));
+                m.Profile.rebound.bigger.shapes[0].amount = 9;
+                Assert.AreNotEqual(FaceStore.Saved, store.Save(id, m));
             }
             finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
         }
@@ -266,10 +280,16 @@ namespace Studio.Tests
             finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
         }
 
+        // The head as it was measured.
+        static void PlainHead(FaceMotion m)
+        {
+            for (int i = FaceMotion.Angles; i < FaceMotion.Size; i++) m.Profile.rules[i] = new FaceRule { dead = 0 };
+        }
+
         [Test] public void MirrorRoutesAllPairsAndReflectsOnlyYawAndRoll()
         {
             var m = new FaceMotion { MirrorMotion = true };
-            m.Profile.HeadPreset(true);
+            PlainHead(m);
             int pairs = 0;
             for (int i = 1; i < FaceMotion.Size; i++)
             {

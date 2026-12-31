@@ -196,9 +196,11 @@ namespace Studio.Validation
         FaceProfile profile;
         readonly Joint[] eyes = new Joint[2];
         readonly IAvatarBinding model;
-        readonly float[] neutral = new float[FaceMotion.Size];
+        readonly float[] neutral = new float[FaceMotion.Size], lids = new float[FaceMotion.Size];
         public readonly ExpressionBinding.Shape[] Shapes;
         public FaceMap Map { get; private set; }
+        // Runs before the face goes back to neutral, also for another mapping. Weights that were put aside would come back over it.
+        internal System.Action Resetting;
         // Those that can move part of a face.
         public IEnumerable<ExpressionBinding.Shape> Choosable => Shapes.Where(s => visible.Contains(s.Renderer) && s.Target > 0 &&
             s.Initial != s.Target && !FaceMap.Reserved(s.Name) && !ShapeNames.Heading(s.Name));
@@ -231,12 +233,11 @@ namespace Studio.Validation
             if (Map != null) Reset();
             this.profile = profile;
             Map = new FaceMap(Shapes, model.Eyes, profile, Locked, eyes[0] != null, eyes[1] != null, visible);
-            for (int i = FaceMotion.Angles; i < FaceMotion.Size; i++)
-                Map.Labels[i] = !Head.HasNeck ? "Head" : "Head + neck";
         }
 
         public void Reset()
         {
+            Resetting?.Invoke();
             Map.ResetRebound();
             Map.Apply(neutral);
             Shoulders.Apply(default);
@@ -244,6 +245,14 @@ namespace Studio.Validation
             Head.Reset();
             for (int side = 0; side < 2; side++)
                 if (Map.EyeBone(side)) eyes[side].Rotate(Quaternion.identity);
+        }
+
+        // The eyelids alone, with the shapes that tracking uses.
+        public void Blink(float left, float right)
+        {
+            lids[(int)C.EyeBlinkLeft] = left;
+            lids[(int)C.EyeBlinkRight] = right;
+            Map.Apply(lids);
         }
 
         // The body without a tracked face. The head stays level on a moving chest.

@@ -12,19 +12,23 @@ namespace Studio.Validation
     public sealed class LiveExpression
     {
         public const float Most = 2;
+        // The E among the vowels. Tracking has no channel of its own for it, only a share of a stretched mouth.
+        public const C Mid = C.Count;
         public readonly C Left, Right;
         // Those that are changed most often come first.
         public readonly bool Common;
+        // Chosen where speaking is set up, as the camera and the microphone both use them.
+        public bool Vowel => Left == C.JawOpen || Left == C.MouthStretchLeft || Left == C.MouthPucker || Left == Mid || Left == C.MouthFunnel;
         readonly Regex likely, unlikely;
         public bool Sided => Left != Right;
         public C[] Channels => Sided ? new[] { Left, Right } : new[] { Left };
         // Without a side, for controls.
-        public string Id => Sided ? Left.ToString().Substring(0, Left.ToString().Length - 4) : Left.ToString();
+        public string Id => Left == Mid ? "MouthMid" : Sided ? Left.ToString().Substring(0, Left.ToString().Length - 4) : Left.ToString();
 
         LiveExpression(C channel, string likely = null, string unlikely = null)
         {
             Left = channel;
-            Right = (C)Partner((int)channel);
+            Right = channel == Mid ? channel : (C)Partner((int)channel);
             Common = likely != null;
             string id = channel.ToString();
             likely ??= id.StartsWith("Eye") ? "eye|目|瞳" : id.StartsWith("Brow") ? "brow(?!n)|眉" :
@@ -43,7 +47,10 @@ namespace Studio.Validation
                 new LiveExpression(C.MouthSmileLeft, "smile|grin|happy|joy|fun|corner_?pull|笑|にこ|にっこり|にや|ω", eyes),
                 new LiveExpression(C.MouthFrownLeft, "frown|sad|sorrow|mouth.*(down|angry)|mth.*(down|angry)|への字|悲", eyes),
                 new LiveExpression(C.JawOpen, "open|jaw|mouth_?a$|mth_a$|v[._]aa|あ", eyes),
+                new LiveExpression(C.MouthStretchLeft, "stretch|mouth.*wide|mouth_?i$|mth_i$|v[._]ih|い", eyes),
                 new LiveExpression(C.MouthPucker, "pucker|pout|kiss|mouth_?u$|mth_u$|v[._]ou|う|すぼ", eyes),
+                new LiveExpression(Mid, "mouth_?e$|mth_e$|v[._]e$|え", eyes),
+                new LiveExpression(C.MouthFunnel, "funnel|mouth_?o$|mth_o$|v[._]oh|お", eyes),
                 new LiveExpression(C.BrowInnerUp, "brow(?!n)|brw|眉|困"),
                 new LiveExpression(C.BrowOuterUpLeft, "brow(?!n)|brw|眉"),
                 new LiveExpression(C.BrowDownLeft, "brow(?!n)|brw|眉|怒"),
@@ -120,7 +127,12 @@ namespace Studio.Validation
         readonly List<(Shape shape, float weight)> covered = new List<(Shape, float)>();
 
         // Shapes that are only being looked at. They lie on top of everything and leave no trace.
-        public void TryShapes(params Shape[] shapes) => tried = shapes;
+        public void TryShapes(params Shape[] shapes) => tried = shapes.Distinct().ToArray();
+
+        // As far as it goes. Without a shape, nothing is looked at any more.
+        public void TryShape(BodyShape shape) => tried = shape == null ? Array.Empty<Shape>() :
+            shape.Targets.Concat(shape.Followers).Distinct().Where(t => t.skin)
+                .Select(t => new Shape(t.skin, t.index, shape.Max)).ToArray();
 
         void UncoverShapes()
         {
@@ -131,7 +143,7 @@ namespace Studio.Validation
 
         void CoverShapes()
         {
-            foreach (var shape in tried.Distinct())
+            foreach (var shape in tried)
             {
                 if (!shape.Renderer) continue;
                 covered.Add((shape, shape.Renderer.GetBlendShapeWeight(shape.Index)));

@@ -37,12 +37,15 @@ namespace Studio.Tests
         }
 
         [Test]
-        public void AmbiguousNamesNeedExplicitPaths()
+        public void SameNamesOnTwoMeshesCloseTogetherUntilOneIsChosen()
         {
             var x = Add("First");
             var y = Add("Second");
             var shapes = ExpressionBinding.Scan(root.transform);
-            Assert.False(ExpressionBinding.Map(shapes, null).HasLeft);
+            var together = ExpressionBinding.Map(shapes, null);
+            together.Apply(1, 0);
+            Assert.AreEqual(100, y.GetBlendShapeWeight(2));
+            together.Apply(0, 0);
             var eyes = ExpressionBinding.Map(shapes, new[] { "First | eye_close_left", "First | eye_close_right", "" });
             eyes.Apply(.5f, 0);
             Assert.AreEqual(65, x.GetBlendShapeWeight(2));

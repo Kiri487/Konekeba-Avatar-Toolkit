@@ -61,59 +61,6 @@ namespace Studio.Validation.Tests
             }
         }
 
-        [TestCase(.30f, .26f, .17f)]
-        [TestCase(.12f, .16f, .105f)]
-        public void RelativeWristsRespectMidpointAndDropAmbiguousPairs(float upper, float lower, float half)
-        {
-            Bind(upper, lower, half, fullHands:true);
-            CheckWristPair();
-        }
-
-        void CheckWristPair()
-        {
-            HandSample Project(bool left, float x)
-            {
-                var s = Shape(left, Quaternion.Euler(-90,0,0), 0, 0, 0, 0);
-                for (int i=0; i<HandSample.Count; i++)
-                {
-                    var p = s.World[i];
-                    s.Image[i] = new BodyPoint(x+p.X, .5f+p.Y, p.Z, 1, 1);
-                }
-                return s;
-            }
-            var a = Project(true,.54f);
-            var b = Project(false,.46f);
-            float Step(bool enabled, HandSample other, bool straight = false, bool nearHeadXY = false)
-            {
-                Frame();
-                var elbow = straight ? Vector3.left*.30f : new Vector3(-.03f,-.25f,.14f);
-                var wrist = straight ? Vector3.left*.56f : new Vector3(.08f,-.09f,.31f);
-                Send(true,elbow,wrist);
-                Send(false,Vector3.Reflect(elbow,Vector3.right),Vector3.Reflect(wrist,Vector3.right));
-                pose.Set(BodyJoint.LeftWrist, a.Image[0], pose.World(BodyJoint.LeftWrist));
-                pose.Set(BodyJoint.RightWrist, b.Image[0], pose.World(BodyJoint.RightWrist));
-                input.Body(pose, now);
-                input.Push(pose.Sequence, now, now, a, other);
-                hands.Track(pose,now,torso,false,settings,.02f,input,tuning,enabled,1,nearHeadXY:nearHeadXY);
-                return Vector3.Distance(hands.Left.WristTarget,hands.Right.WristTarget);
-            }
-            var original = Step(false,b);
-            var sum = hands.Left.WristTarget + hands.Right.WristTarget;
-            var corrected = Step(true,b);
-            Assert.Less(corrected, original-.005f);
-            Assert.Less((hands.Left.WristTarget+hands.Right.WristTarget-sum).magnitude,.00001f);
-            for (int i=0; i<80; i++) Step(true,b);
-            Assert.AreEqual(corrected,Vector3.Distance(hands.Left.Hand.position,hands.Right.Hand.position),.001f);
-            Lengths(hands.Left);
-            Lengths(hands.Right);
-            Assert.AreEqual(original,Step(true,Project(false,.535f)),.0001f);
-            Assert.AreEqual(original,Step(true,null),.0001f);
-            Assert.AreEqual(corrected,Step(true,b),.0001f);
-            Assert.AreEqual(original,Step(true,b,nearHeadXY:true),.0001f);
-            Assert.AreEqual(original,Step(false,b),.0001f);
-            Assert.AreEqual(Step(false,b,true),Step(true,b,true),.0001f);
-        }
-
         static Transform Bone(HumanoidHands.Arm arm, int index)
         {
             var first = arm.Upper == arm.Shoulder.GetComponentInParent<Animator>().GetBoneTransform(HumanBodyBones.LeftUpperArm)

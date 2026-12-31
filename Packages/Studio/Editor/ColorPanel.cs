@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Linq;
 using UnityEditor.UIElements;
 using UnityEngine;
@@ -30,7 +29,7 @@ namespace Studio.Validation
             var part = openPart;
             var color = preview.ColorOf(slot, part);
             Level(T("色相"), "color-hue", -180, 180, color.hue, v => color.hue = v, T("轉換所有顏色，黑白灰除外。"));
-            Level(T("鮮豔"), "color-saturation", -100, 100, color.saturation, v => color.saturation = v, "");
+            Level(T("飽和度"), "color-saturation", -100, 100, color.saturation, v => color.saturation = v, "");
             Level(T("亮度"), "color-brightness", -100, 100, color.brightness, v => color.brightness = v, "");
             var dye = new ColorField(T("染色")) { name = "color-dye", showAlpha = false, value = color.dye };
             dye.AddToClassList("shape");
@@ -73,17 +72,13 @@ namespace Studio.Validation
 
             Slider Level(string title, string id, float from, float to, float value, Action<float> write, string tooltip)
             {
-                var slider = new Slider(title, from, to) { name = id, showInputField = true, tooltip = tooltip };
-                slider.SetValueWithoutNotify(value);
-                slider.AddToClassList("shape");
-                slider.RegisterValueChangedCallback(e =>
+                // Text may leave the range before the slider corrects it.
+                var slider = PlainSlider(panel, title, id, from, to, v =>
                 {
-                    e.StopPropagation();
-                    // Text may leave the range before the slider corrects it.
-                    write(Mathf.Round(Mathf.Clamp(e.newValue, from, to)));
+                    write(Mathf.Round(Mathf.Clamp(v, from, to)));
                     Send();
-                });
-                panel.Add(slider);
+                }, tooltip);
+                slider.SetValueWithoutNotify(value);
                 return slider;
             }
         }

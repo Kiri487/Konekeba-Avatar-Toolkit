@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using UnityEditor;
 using UnityEngine.UIElements;
 using static Studio.Words;
 
@@ -109,7 +108,8 @@ namespace Studio.Validation
             bool taking = active && s.Calibrating;
             showingGaze = taking && s.CenteringGaze;
             showingCapture = taking && !showingGaze;
-            performer.text = !Current ? (preview && preview.isActiveAndEnabled ? T("請先到「衣櫃」載入角色。") : PressPlay + T("。")) : !available ? T("表情與視線：請先到「直播」開始追蹤。") :
+            performer.text = !UnityEditor.EditorApplication.isPlaying ? PressPlay + T("。") : !Dressing ? NoScene : preview.Loading ? T("正在載入模型…") :
+                !Current ? T("請先到「衣櫃」載入角色。") : !available ? T("表情與視線：請先到「直播」開始追蹤。") :
                 !seen && !taking ? T("未偵測到臉部，無法校正表情與視線。\n請面向鏡頭，並檢查光線。") :
                 s.Webcam ? T("攝影機・校正成功後會自動保存。") : T("模擬輸入・不會影響攝影機校正。");
             // Progress and result take the place of the usual hint, so nothing below moves for them.
@@ -124,8 +124,9 @@ namespace Studio.Validation
                 guide.SetValueWithoutNotify(guide.choices[nextGuide]);
                 var labels = new List<string>();
                 var steps = FaceCapture.Guides[nextGuide];
+                // A plain slash would open a submenu.
                 for (int i = 0; i < steps.Length; i++)
-                    labels.Add($"{i + 1}/{steps.Length}  {T(Expressions[steps[i]])}");
+                    labels.Add(i + 1 + "／" + steps.Length + $"  {T(Expressions[steps[i]])}");
                 step.choices = labels;
             }
             displayedStep = active ? s.Stage : 0;
@@ -146,14 +147,16 @@ namespace Studio.Validation
             instruction.text = prompt;
             guide.SetEnabled(active && !taking);
             bool several = FaceCapture.Guides[nextGuide].Length > 1;
-            step.style.display = skip.style.display = several ? DisplayStyle.Flex : DisplayStyle.None;
+            Display(step, several);
+            Display(skip, several);
             step.SetEnabled(active && !taking && s.GuideLength > 1);
             skip.SetEnabled(active && !taking && s.GuideLength > 1);
             bool saved = active && s.CanRestore;
             restore.SetEnabled(saved && !taking);
-            restore.tooltip = active && !saved ? T("尚無可恢復的校正。") : T("表情與視線會一起恢復。");
+            restore.tooltip = active && !saved ? T("沒有可恢復的校正。") : T("表情與視線會一起恢復。");
             capture.text = showingCapture ? T("取消校正") : T("開始校正");
             capture.SetEnabled(showingCapture || (seen && !taking && !needsNeutral));
+            capture.EnableInClassList("next", capture.enabledSelf && !showingCapture);
             bool gazeDone = active && s.Motion.Calibration.gazeNeutral;
             gazeHint.text = (gazeDone ? T("已校正。") : "") + (seen || taking ? T("請自然睜眼，直視前方約 1.2 秒。") : gazeDone ? "" : T("設定直視前方時的視線位置。"));
             gazeCenter.text = showingGaze ? T("取消校正") : T("視線置中");

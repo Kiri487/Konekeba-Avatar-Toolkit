@@ -153,8 +153,8 @@ namespace Studio.Validation.Tests
                 Assert.True(s.InputReady);
                 // Seen on every page.
                 end = Time.realtimeSinceStartupAsDouble + 2;
-                while (root.Q<Label>("status-camera").text != "鏡頭 追蹤中" && Time.realtimeSinceStartupAsDouble < end) yield return null;
-                Assert.AreEqual("鏡頭 追蹤中", root.Q<Label>("status-camera").text);
+                while (root.Q<Label>("status-camera").text != "攝影機 追蹤中" && Time.realtimeSinceStartupAsDouble < end) yield return null;
+                Assert.AreEqual("攝影機 追蹤中", root.Q<Label>("status-camera").text);
                 Assert.AreEqual("麥克風 關閉", root.Q<Label>("status-mic").text);
                 Assert.AreEqual("輸出 關閉", root.Q<Label>("status-output").text);
                 Assert.IsNull(root.Q("status").GetFirstAncestorOfType<ScrollView>());

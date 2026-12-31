@@ -190,7 +190,10 @@ namespace Studio.Validation.Tests
                 float hands = preview.TrackingFace.Motion.Profile.arms.fade;
                 Assert.False(preview.Borrow(guest));
                 hero.face.Add(new ShapeState { key = "eye_tare", value = 40 });
+                preview.TrackingFace.Motion.Profile.rules[0].key = FaceMap.Disabled;
                 Assert.True(preview.Borrow(hero));
+                Assert.AreEqual(FaceMap.Disabled, preview.TrackingFace.Motion.Profile.rules[0].key, "Both wear this model");
+                preview.TrackingFace.Motion.Profile.rules[0].key = "";
                 Assert.AreEqual(40, guest.face.Single().value);
                 Assert.AreNotSame(hero.face[0], guest.face[0], "Both change on their own afterwards");
                 Assert.AreEqual(.25f, preview.TrackingFace.Motion.Profile.smooth);
@@ -455,6 +458,7 @@ namespace Studio.Validation.Tests
                     Mouse(EventType.MouseUp, to);
                     yield return Panel();
                     Assert.IsNull(root.Q("card-mark"));
+                    Assert.IsNull(root.focusController.focusedElement, "No card stays lit");
                 }
                 root.Q<ScrollView>("page-4").ScrollTo(root.Q("outfit-0"));
                 yield return Panel();
@@ -476,9 +480,38 @@ namespace Studio.Validation.Tests
                 CollectionAssert.AreEqual(order, hero.outfits);
                 CollectionAssert.AreEqual(Face(order[0]), preview.Portrait(hero));
                 Assert.IsNull(root.Q("outfit-name-1-field"), "Dragging by the name does not rename");
-                // In a narrow window the cards wrap, and the line follows into the next row.
+                // One row is enough at first. What is worn is in sight, and the wheel brings the others.
+                bool InSight(string id)
+                {
+                    var seen = root.Q<ScrollView>("cards-strip").contentViewport.worldBound;
+                    var card = root.Q(id).worldBound;
+                    return card.xMin > seen.xMin - 1 && card.xMax < seen.xMax + 1;
+                }
+                Assert.True(InSight("outfit-0") && InSight("outfit-1") && InSight("outfit-2"));
+                Assert.AreEqual(DisplayStyle.None, root.Q("cards-more").resolvedStyle.display, "Nothing to unfold");
                 var wide = window.position;
                 window.position = new Rect(wide.x, wide.y, 300, 760);
+                yield return Panel();
+                Assert.Less(Enumerable.Range(0, 3).Count(i => InSight("outfit-" + i)), 3);
+                Assert.True(InSight("outfit-" + hero.outfits.IndexOf(preview.WornOutfit)), "The worn one stays");
+                void Wheel(float by) => window.SendEvent(new Event { type = EventType.ScrollWheel, delta = new Vector2(0, by),
+                    mousePosition = root.Q("cards-strip").worldBound.center });
+                float page = root.Q<ScrollView>("page-4").scrollOffset.y;
+                foreach (var (by, end) in new[] { (3f, "outfit-2"), (-3f, "outfit-0") })
+                {
+                    for (int i = 0; i < 8 && !InSight(end); i++)
+                    {
+                        Wheel(by);
+                        yield return null;
+                        yield return null;
+                    }
+                    Assert.True(InSight(end), end);
+                    Assert.AreEqual(page, root.Q<ScrollView>("page-4").scrollOffset.y, .5f, "The page stays");
+                }
+                Assert.Greater(root.Q("outfit-add").worldBound.xMin, root.Q<ScrollView>("cards-strip").worldBound.xMax - 7, "Beside the cards");
+                Assert.AreEqual(root.Q("outfit-add").worldBound.yMin, root.Q("outfit-" + hero.outfits.IndexOf(preview.WornOutfit)).worldBound.yMin, 1);
+                // In a narrow window the cards wrap, and the line follows into the next row.
+                Click("cards-more");
                 yield return Panel();
                 root.Q<ScrollView>("page-4").ScrollTo(root.Q("outfit-2"));
                 yield return Panel();
@@ -616,6 +649,75 @@ namespace Studio.Validation.Tests
                 if (window) window.Close();
                 AvatarPreview.OpenPrefab = originalPrefab;
                 AvatarPreview.OpenModel = originalModel;
+                host.SetActive(false);
+                UnityEngine.Object.Destroy(host);
+                UnityEngine.Object.Destroy(source);
+                UnityEngine.Object.Destroy(avatar);
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            }
+        }
+
+        [UnityTest]
+        public IEnumerator TheWardrobeAndMovementsAreWrittenAgainAfterAFailure()
+        {
+            var originals = (AvatarPreview.OpenPrefab, AvatarPreview.OpenModel, AvatarPreview.LoadHair);
+            var dir = Path.Combine(Path.GetTempPath(), "StudioRetry-" + Guid.NewGuid().ToString("N"));
+            var source = new GameObject("Synthetic retry");
+            var host = new GameObject("Retry");
+            host.SetActive(false);
+            var avatar = AvatarPreviewTests.Skeleton(source, true);
+            try
+            {
+                source.AddComponent<Animator>().avatar = avatar;
+                GameObject.CreatePrimitive(PrimitiveType.Cube).transform.SetParent(source.transform, false);
+                string guid = Guid.NewGuid().ToString("N");
+                AvatarPreview.OpenModel = id => PrefabAdapter.Create(source, guid: id);
+                AvatarPreview.OpenPrefab = () => AvatarPreview.OpenModel(guid);
+                AvatarPreview.LoadHair = null;
+                var preview = host.AddComponent<DailyTestPreview>();
+                preview.Store = new FaceStore(dir);
+                preview.Wardrobe = true;
+                host.SetActive(true);
+                yield return null;
+                yield return null;
+                yield return null;
+                preview.SetBreathes(Stance.Flat, false);
+                bool Stored(string name) => new FaceStore(dir).LoadWardrobe(out _).characters.Single().expressions.Exists(e => e.name == name);
+                // Another program holds the files for a moment.
+                void Fail(string name, bool breathes)
+                {
+                    var files = Directory.GetFiles(dir, "*.json").Select(f => File.Open(f, FileMode.Open, FileAccess.Read, FileShare.Read)).ToArray();
+                    try
+                    {
+                        preview.AddExpression(name);
+                        preview.SetBreathes(Stance.Flat, breathes);
+                    }
+                    finally { foreach (var file in files) file.Dispose(); }
+                    Assert.True(preview.WardrobeNotSaved && preview.MotionsNotSaved);
+                    Assert.False(Stored(name));
+                }
+                Fail("One", true);
+                yield return null;
+                yield return null;
+                Assert.True(preview.WardrobeNotSaved, "Not in every frame");
+                var next = typeof(AvatarPreview).GetField("nextRetry", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+                Assert.Greater((double)next.GetValue(preview), Time.unscaledTimeAsDouble);
+                next.SetValue(preview, .001);
+                yield return null;
+                yield return null;
+                Assert.False(preview.WardrobeNotSaved || preview.MotionsNotSaved);
+                Assert.True(Stored("One"));
+                CollectionAssert.IsEmpty(new FaceStore(dir).LoadStill());
+
+                // The end is the last chance.
+                Fail("Two", false);
+                host.SetActive(false);
+                Assert.True(Stored("Two"));
+                CollectionAssert.AreEqual(new[] { Stance.Flat }, new FaceStore(dir).LoadStill());
+            }
+            finally
+            {
+                (AvatarPreview.OpenPrefab, AvatarPreview.OpenModel, AvatarPreview.LoadHair) = originals;
                 host.SetActive(false);
                 UnityEngine.Object.Destroy(host);
                 UnityEngine.Object.Destroy(source);

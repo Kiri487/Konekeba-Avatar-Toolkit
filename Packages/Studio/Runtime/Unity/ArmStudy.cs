@@ -71,7 +71,8 @@ namespace Studio.Validation
             var clips = Split(name,out name);
             if (name.Length != 26 || name[20] < '1' || name[20] > '5')
                 return name;
-            return $"{name.Substring(4,2)}/{name.Substring(6,2)} {name.Substring(9,2)}:{name.Substring(11,2)}:{name.Substring(13,2)} · {T(Names(clips)[name[20]-'1'])}";
+            // A plain slash would open a submenu in the list.
+            return name.Substring(4,2) + "／" + $"{name.Substring(6,2)} {name.Substring(9,2)}:{name.Substring(11,2)}:{name.Substring(13,2)} · {T(Names(clips)[name[20]-'1'])}";
         }
         ArmTrace.Writer writer;
         ArmTrace.Reader reader;
@@ -81,10 +82,9 @@ namespace Studio.Validation
         int samples;
         bool mirror;
         float aspect;
-        Quaternion oldHead;
 
         public static bool CanRecord(FaceSession s, HumanoidHands h) =>
-            h != null && h.Tracking && !h.Manual && h.Space?.Draft == null &&
+            h != null && h.Tracking && !h.Manual &&
             s.Active && s.Webcam && s.Camera.Active && s.Camera.PoseEnabled && s.Camera.HandsEnabled &&
             s.Camera.PoseStats.Error == null && s.Camera.HandStats.Error == null &&
             s.Torso.Calibrated && s.Torso.Enabled && !s.Torso.Calibrating && s.Motion.Profile.arms.Active;
@@ -166,7 +166,7 @@ namespace Studio.Validation
 
         public void Play(FaceSession session, HumanoidHands hands, string name)
         {
-            if (Busy || session.Camera.Active || hands == null || hands.Manual || hands.Space?.Draft != null ||
+            if (Busy || session.Camera.Active || hands == null || hands.Manual ||
                 (session.Active && !session.Webcam)) return;
             try
             {
@@ -186,9 +186,7 @@ namespace Studio.Validation
                 replayRig = session.Rig;
                 // Without a breath left over from the last frame.
                 replayRig.Rest(default, default);
-                oldHead = hands.PerformerHead;
                 hands.Select(HandPose.Reset);
-                hands.PerformerHead = Quaternion.identity;
                 start = session.Now;
                 Exercise = reader.Exercise;
                 Clips = Split(name,out _);
@@ -202,7 +200,7 @@ namespace Studio.Validation
         internal void Replay(FaceSession session, HumanoidHands hands)
         {
             if (!Playing) return;
-            if (session.Camera.Active || owner != hands || hands.Manual || hands.Space?.Draft != null)
+            if (session.Camera.Active || owner != hands || hands.Manual)
             {
                 Stop(() => T("重播中止"));
                 return;
@@ -215,8 +213,8 @@ namespace Studio.Validation
                 replayRig.Torso.Apply(r.Torso);
                 replayRig.Shoulders.Apply(r.Shoulders);
                 if (r.Contact) replayRig.Head.Apply(r.Head,r.NeckShare);
-                hands.TrackFrame(r.Pose,r.Time,r.Center,r.Target,r.Width,r.Mirror,session.Motion.Profile.arms,
-                    r.Delta,r.Hands,session.Fingers,false,r.Aspect,!hands.UnifiedEnabled,replay:true);
+                hands.TrackFrame(r.Pose,r.Time,r.Center,r.Width,r.Mirror,session.Motion.Profile.arms,
+                    r.Delta,r.Hands,session.Fingers,r.Aspect);
                 if (r.Time < 2) continue; // Ignore initial settling in the comparison.
                 void Compare(HumanoidHands.Arm arm, int i)
                 {
@@ -240,7 +238,6 @@ namespace Studio.Validation
             reason ??= () => T("已停止");
             if (Playing && owner != null && owner.Left.Hand && owner.Right.Hand)
             {
-                owner.PerformerHead = oldHead;
                 replayRig.Torso.Apply(default);
                 replayRig.Shoulders.Apply(default);
                 if (reader.Contact) replayRig.Head.Reset();

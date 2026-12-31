@@ -63,7 +63,7 @@ namespace Studio.Validation
         {
             var outfit = preview.WornOutfit;
             var report = new Report();
-            var guids = new[] { outfit.guid }.Concat(outfit.garments.Select(g => g.guid)).ToArray();
+            var guids = new[] { outfit.guid }.Concat(outfit.garments.Where(preview.IsTaken).Select(g => g.guid)).ToArray();
             var blocks = guids.SelectMany(g => Open(g, ref report.LostSettings).Blocks).Select(b => b.text).ToArray();
             var links = blocks.SelectMany(Links).Distinct().ToArray();
             report.MissingFiles = links.Count(g => AssetDatabase.GUIDToAssetPath(g) == "");
@@ -83,10 +83,10 @@ namespace Studio.Validation
 
         public static string Name(AvatarPreview preview)
         {
-            var name = preview.WornCharacter.name + " " + preview.WornOutfit.name;
-            foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
-            return name.Trim().TrimEnd('.');
+            return ForFile(preview.WornCharacter.name + " " + preview.WornOutfit.name).Trim().TrimEnd('.');
         }
+
+        static string ForFile(string name) => string.Join("_", name.Split(Path.GetInvalidFileNameChars()));
 
         public static void Write(AvatarPreview preview, string package)
         {
@@ -236,9 +236,7 @@ namespace Studio.Validation
 
         static Texture SavePicture(RenderTexture paint, string folder, string guid)
         {
-            var name = paint.name;
-            foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
-            var path = AssetDatabase.GenerateUniqueAssetPath(folder + "/" + name + ".png");
+            var path = AssetDatabase.GenerateUniqueAssetPath(folder + "/" + ForFile(paint.name) + ".png");
             var active = RenderTexture.active;
             var pixels = new Texture2D(paint.width, paint.height, TextureFormat.RGBA32, false);
             try
@@ -263,9 +261,7 @@ namespace Studio.Validation
         static Material SaveMaterial(Material material, string folder, string id)
         {
             var guid = Number(id);
-            var name = material.name;
-            foreach (char c in Path.GetInvalidFileNameChars()) name = name.Replace(c, '_');
-            var path = AssetDatabase.GenerateUniqueAssetPath(folder + "/" + name + ".mat");
+            var path = AssetDatabase.GenerateUniqueAssetPath(folder + "/" + ForFile(material.name) + ".mat");
             var draft = folder + "/" + guid + ".mat";
             var copy = new Material(material) { name = guid, hideFlags = HideFlags.None };
             // Pictures with other colors exist only in memory.

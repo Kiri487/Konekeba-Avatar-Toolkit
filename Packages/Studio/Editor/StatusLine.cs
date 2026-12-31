@@ -25,6 +25,8 @@ namespace Studio.Validation
             outputHide = ActionButton(actions, T("隱藏角色"), "output-hide", () =>
             {
                 if (preview) preview.HideOutput(!preview.OutputHidden);
+                // Escape still closes the question below.
+                question?.Q(className: "question-box").Focus();
                 OnInspectorUpdate();
             });
             statusOutput.tooltip = T("僅表示畫面已送出，不代表 OBS 已收到。");
@@ -34,15 +36,15 @@ namespace Studio.Validation
         void RefreshStatus(bool playing)
         {
             bool shown = playing && !EditorApplication.isPaused && preview && preview.isActiveAndEnabled;
-            status.style.display = shown ? DisplayStyle.Flex : DisplayStyle.None;
+            Display(status, shown);
             bool sending = shown && preview.Outputting, hidden = sending && preview.OutputHidden;
-            outputHide.style.display = sending ? DisplayStyle.Flex : DisplayStyle.None;
+            Display(outputHide, sending);
             if (!shown) return;
             outputHide.text = hidden ? T("顯示角色") : T("隱藏角色");
             outputHide.EnableInClassList("next", hidden);
             var key = preview.StateOf(HotkeyAction.Hide) == HotkeyState.Ready ? F("\n快捷鍵 {0}", preview.HotkeyFor(HotkeyAction.Hide)) : "";
             outputHide.tooltip = T("僅對觀眾隱藏，不影響追蹤與收音。") + key;
-            Show(statusCamera, T("鏡頭"), CameraState(preview.TrackingFace));
+            Show(statusCamera, T("攝影機"), CameraState(preview.TrackingFace));
             Show(statusMic, T("麥克風"), MicState(preview.Voice));
             Show(statusOutput, T("輸出"), !preview.Outputting ? (T("關閉"), Status.Off) :
                 !OutputWindowOpen() ? (T("視窗未開"), Status.Problem) :

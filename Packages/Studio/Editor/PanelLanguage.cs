@@ -9,7 +9,8 @@ namespace Studio.Validation
     [InitializeOnLoad]
     public static class PanelLanguage
     {
-        const string Key = "Konekeba.Language";
+        // All projects of the computer share it, so tests use another one.
+        internal static string Key = "Konekeba.Language";
         // Each in its own language, so that it is found from any other.
         public static readonly string[] Names = { "繁體中文", "English", "日本語" };
 

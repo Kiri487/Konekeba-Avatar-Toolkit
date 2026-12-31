@@ -232,7 +232,6 @@ namespace Studio.Validation.Tests
             yield return Until(1.5, () => camera.Hands.Sequence == 21);
             Assert.False(hand.Changed);
             Assert.AreEqual(21, hand.Red);
-            Assert.AreEqual(21, camera.Hands.FacePair.Sequence);
             Assert.AreEqual(21, camera.Hands.PosePair.Sequence);
             Assert.AreEqual(.123f, camera.Hands.Left.Sample.World[20].X);
             Assert.AreEqual(.91f, camera.Hands.Right.Sample.LabelScore);
@@ -351,7 +350,6 @@ namespace Studio.Validation.Tests
                 using var session = new FaceSession(model, Vector3.forward, clock, new FaceStore(path));
                 var hands = new HumanoidHands(model.Animator);
                 hands.Bind(1.6f);
-                session.BindSpace(hands);
                 hands.Relax();
                 var rest = hands.Left.Upper.localRotation;
                 session.Motion.Profile.arms.enabled = true;
@@ -386,12 +384,7 @@ namespace Studio.Validation.Tests
                 Assert.True(session.Torso.PitchCalibrated);
                 Assert.Greater(session.Torso.Output.Yaw, 15);
                 Assert.Less(Quaternion.Angle(Quaternion.identity, session.Rig.Head.Actual), .1f);
-                hands.Space.Begin();
-                hands.Space.Capture(2,clock.Now);
-                var draft = hands.Space.Draft;
                 session.SelectSource(false);
-                Assert.False(hands.Space.Taking);
-                Assert.AreSame(draft,hands.Space.Draft);
                 session.Rig.Apply(session.Motion.Output, session.Torso.Output, session.Torso.Upper.Output);
                 session.ApplyHands(hands, .02f);
                 Assert.False(hands.Tracking);
@@ -482,10 +475,9 @@ namespace Studio.Validation.Tests
                 () => new LocalLandmarker(bin, true), () => new LocalLandmarker(bin, hand: true));
             Tick(1, 1);
             yield return Until(1.1, () => camera.Hands.Sequence == 1 &&
-                camera.Hands.PosePair.Sequence == 1 && camera.Hands.FacePair.Sequence == 1);
+                camera.Hands.PosePair.Sequence == 1);
             Assert.IsNull(camera.Hands.First);
             Assert.False(camera.Hands.PosePair.Detected);
-            Assert.False(camera.Hands.FacePair.Detected);
             Assert.Greater(camera.HandStats.InferenceMs, 0);
             camera.EnableHands(false);
             Tick(1.2, 2);

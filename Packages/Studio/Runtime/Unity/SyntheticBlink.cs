@@ -2,6 +2,7 @@ using UnityEngine;
 
 namespace Studio.Validation
 {
+    // The first test signal. IdleBlink took its place in the preview. The file stays, because updates do not remove files.
     public sealed class SyntheticBlink
     {
         readonly Tracking tracking;

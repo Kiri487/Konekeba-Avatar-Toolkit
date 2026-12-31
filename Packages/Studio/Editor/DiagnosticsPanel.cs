@@ -87,7 +87,7 @@ namespace Studio.Validation
         {
             var study = Current ? boundSession.Study : null;
             bool busy = study?.Busy == true;
-            armGuide.style.display = busy ? DisplayStyle.Flex : DisplayStyle.None;
+            Display(armGuide, busy);
             armStop.SetEnabled(busy);
             if (!busy) return;
             armIndex.text = $"{study.Exercise+1}/5";
@@ -98,7 +98,7 @@ namespace Studio.Validation
         void BuildArmStudy(Foldout group)
         {
             Text(group, T("完整追蹤並完成坐姿置中後開始。依控制台上方提示動作，每組倒數 3 秒、錄 10 秒。"), "description");
-            Text(group, T("只存本機追蹤與骨骼數值，不含影音。停止時捨棄未完成的一組。"), "description");
+            Text(group, T("僅存本機追蹤與骨骼數值，不含影音。停止時捨棄未完成的一組。"), "description");
             var state = Text(group, "", "mapping-state");
             var row = Add(group,"controls");
             var begin = ActionButton(row,T("錄製五組"),"arms-record", () =>
@@ -121,10 +121,8 @@ namespace Studio.Validation
             var files = Choice(group,T("錄製檔"),"arms-file");
             files.formatListItemCallback = ArmStudy.ClipLabel;
             files.formatSelectedValueCallback = ArmStudy.ClipLabel;
-            var keep = new Toggle { text = T("手被擋住時保留位置校正"), name = "keep-offset" };
-            keep.tooltip = T("供對照用。換模型或重新進入 Play 後恢復開啟。");
-            keep.RegisterValueChangedCallback(e => { if (Current && preview.Hands != null) preview.Hands.KeepOffset = e.newValue; });
-            group.Add(keep);
+            var keep = TickBox(group, T("手被擋住時保留位置校正"), "keep-offset", on => { if (Current && preview.Hands != null) preview.Hands.KeepOffset = on; },
+                T("供對照用。換模型或重新進入 Play 後恢復開啟。"));
             string last = null;
             string error = null;
             void Scan()
@@ -164,7 +162,7 @@ namespace Studio.Validation
                 palms.SetEnabled(begin.enabledSelf);
                 files.SetEnabled(!study.Busy && files.choices.Count > 0);
                 play.SetEnabled(!study.Busy && files.index >= 0 && preview.Hands != null &&
-                    !preview.Hands.Manual && preview.Hands.Space?.Draft == null &&
+                    !preview.Hands.Manual &&
                     !s.Camera.Active && (!s.Active || s.Webcam));
             });
         }
@@ -222,12 +220,7 @@ namespace Studio.Validation
                 }
             }
             var info = Text(body, "", "description");
-            var gizmos = new Toggle { text = T("Scene 骨架輔助線"), name = "ik-gizmos" };
-            body.Add(gizmos);
-            gizmos.RegisterValueChangedCallback(e =>
-            {
-                if (Current && preview.Hands != null) preview.Hands.DebugDraw = e.newValue;
-            });
+            var gizmos = TickBox(body, T("Scene 骨架輔助線"), "ik-gizmos", on => { if (Current && preview.Hands != null) preview.Hands.DebugDraw = on; });
             var palm = Group(body, T("掌心微調 · 僅本次預覽"));
             void Adjust(string title, string id, Func<HumanoidHands, float> get, Action<HumanoidHands, float> set)
             {
@@ -291,17 +284,13 @@ namespace Studio.Validation
                 boundSession.Reset();
                 OnInspectorUpdate();
             });
-            var demo = new Toggle { text = T("循環表情與頭部"), name = "sim-demo" };
-            var loss = new Toggle { text = T("模擬失聯"), name = "sim-loss" };
-            group.Add(demo);
-            group.Add(loss);
-            demo.RegisterValueChangedCallback(e =>
+            var demo = TickBox(group, T("循環表情與頭部"), "sim-demo", on =>
             {
                 if (!Simulating) return;
-                boundSession.Demo = e.newValue;
+                boundSession.Demo = on;
                 RefreshDiagnostics();
             });
-            loss.RegisterValueChangedCallback(e => { if (Simulating) boundSession.SimulateLoss = e.newValue; });
+            var loss = TickBox(group, T("模擬失聯"), "sim-loss", on => { if (Simulating) boundSession.SimulateLoss = on; });
             var signal = Choice(group, T("輸入"), "sim-signal");
             signal.choices = Signals.Select(c => c.ToString()).ToList();
             signal.RegisterValueChangedCallback(e =>
@@ -394,13 +383,11 @@ namespace Studio.Validation
         void BuildBlink(Foldout group)
         {
             Text(group, T("停止追蹤及模擬後，可獨立測試眨眼。"), "description");
-            var auto = new Toggle { text = T("自動眨眼"), name = "blink-auto" };
-            group.Add(auto);
-            auto.RegisterValueChangedCallback(e =>
+            var auto = TickBox(group, T("自動眨眼"), "blink-auto", on =>
             {
                 if (!Current || boundSession.Active) return;
                 preview.ResetExpression();
-                preview.SetAuto(e.newValue);
+                preview.SetAuto(on);
             });
             var left = DiagnosticSlider(group, T("左眼"), "blink-left", 0, 1, v =>
             {
@@ -426,7 +413,7 @@ namespace Studio.Validation
             diagnosticUpdates.Add(s =>
             {
                 exit.SetEnabled(s.Active && !s.Camera.Active);
-                auto.SetEnabled(!s.Active && preview.HasBothBlink);
+                auto.SetEnabled(!s.Active && preview.HasBothBlink && preview.Blinks);
                 auto.SetValueWithoutNotify(preview.Automatic);
                 left.SetEnabled(!s.Active && preview.HasLeftBlink);
                 right.SetEnabled(!s.Active && preview.HasRightBlink);

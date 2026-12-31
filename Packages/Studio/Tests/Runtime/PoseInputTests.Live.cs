@@ -79,6 +79,8 @@ namespace Studio.Validation.Tests
                 Assert.AreEqual("自動配對", root.Q<Button>("live-MouthSmile-pick").text);
                 StringAssert.Contains("mouthSmileLeft", root.Q("live-MouthSmile-pick").tooltip);
                 Assert.AreEqual("未對應", root.Q<Button>("live-MouthPucker-pick").text);
+                Assert.False(root.Q("live-MouthPucker-amount").enabledSelf, "Nothing to make stronger");
+                Assert.True(root.Q("live-MouthSmile-amount").enabledSelf);
                 Assert.IsNull(root.Q("live-MouthSmile-left-pick"));
 
                 // Both corners get their own half of the pair.
@@ -88,7 +90,7 @@ namespace Studio.Validation.Tests
                 Assert.NotNull(pair);
                 Assert.NotNull(root.Q("live-choice-mouthGrin"));
                 Assert.IsNull(root.Q("live-choice-eye_other"));
-                using (var enter = PointerEnterEvent.GetPooled())
+                using (var enter = PointerOverEvent.GetPooled())
                 {
                     enter.target = pair;
                     pair.SendEvent(enter);
@@ -116,6 +118,7 @@ namespace Studio.Validation.Tests
                 yield return Wait(.3);
                 Assert.IsNull(root.Q("live-MouthSmile-pick"));
                 Assert.NotNull(root.Q("live-JawOpen-pick"));
+                Assert.NotNull(root.Q("live-MouthStretch-pick"), "A vowel is one mouth");
                 Amount("-right").value = 30;
                 Assert.AreEqual(.6f, left().gain, .001f);
                 Assert.AreEqual(.3f, right().gain, .001f);
@@ -126,6 +129,20 @@ namespace Studio.Validation.Tests
                 Amount("").value = 90;
                 Assert.AreEqual(1.2f, left().gain, .001f);
                 Assert.AreEqual(.6f, right().gain, .001f);
+
+                // Another character starts from its own sides, not from what these were before zero.
+                Amount("").value = 0;
+                var motion = preview.TrackingFace.Motion;
+                var first = motion.Profile;
+                motion.Profile = JsonUtility.FromJson<FaceProfile>(JsonUtility.ToJson(first));
+                Assert.AreEqual((0f, 0f), (left().gain, right().gain));
+                Amount("").SetValueWithoutNotify(0);
+                Amount("").value = 100;
+                Assert.AreEqual((1f, 1f), (left().gain, right().gain));
+                motion.Profile = first;
+                left().gain = 1.2f;
+                right().gain = .6f;
+                yield return Wait(.3);
 
                 // One side alone, and one shape for both.
                 Press("live-tune");
@@ -147,6 +164,52 @@ namespace Studio.Validation.Tests
                 yield return Wait(.3);
                 Assert.NotNull(root.Q("live-MouthSmile-pick"), "Nothing to separate");
 
+                // Another mapping while the old shape moves and is being looked at. Nothing of it stays on the face.
+                var session = preview.TrackingFace;
+                session.SelectSource(false);
+                session.Demo = false;
+                session.Selected = FaceChannel.MouthSmileLeft;
+                session.TestValue = 1;
+                preview.ToggleFace(true);
+                yield return Wait(.6);
+                Assert.Greater(Weight("mouthGrin"), 10, "Driven");
+                foreach (bool looking in new[] { false, true })
+                {
+                    session.Remap((FaceChannel.MouthSmileLeft, "Synthetic live/Face | mouthGrin"), (FaceChannel.MouthSmileRight, "Synthetic live/Face | mouthGrin"));
+                    yield return Wait(.3);
+                    Assert.Greater(Weight("mouthGrin"), 10, "Driven");
+                    if (looking) preview.TryShapes(session.Rig.Shapes.Single(s => s.Name == "mouthGrin"));
+                    yield return Wait(.1);
+                    session.Remap((FaceChannel.MouthSmileLeft, FaceMap.Disabled), (FaceChannel.MouthSmileRight, FaceMap.Disabled));
+                    preview.TryShapes();
+                    yield return Wait(.2);
+                    Assert.Zero(Weight("mouthGrin"), looking ? "Looked at" : "Not looked at");
+                }
+                // The same when the input is closed meanwhile.
+                session.Remap((FaceChannel.MouthSmileLeft, "Synthetic live/Face | mouthGrin"), (FaceChannel.MouthSmileRight, "Synthetic live/Face | mouthGrin"));
+                yield return Wait(.3);
+                preview.TryShapes(session.Rig.Shapes.Single(s => s.Name == "mouthGrin"));
+                yield return Wait(.1);
+                session.TestValue = 0;
+                preview.ToggleFace(false);
+                preview.TryShapes();
+                yield return Wait(.2);
+                Assert.Zero(Weight("mouthGrin"), "Closed");
+
+                // A redrawn list only ends what was looked at in itself.
+                var type = window.GetType();
+                var close = type.GetMethod("CloseLivePicker", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                close.Invoke(window, null);
+                preview.TryShapes(preview.TrackingFace.Rig.Shapes.Single(s => s.Name == "eye_other"));
+                close.Invoke(window, null);
+                yield return Wait(.1);
+                Assert.AreEqual(100, Weight("eye_other"), "Looked at elsewhere");
+                Press("tab-0");
+                yield return Wait(.1);
+                Assert.Zero(Weight("eye_other"), "But not from another page");
+                Press("tab-5");
+                yield return Wait(.3);
+
                 // Leaving the page ends a preview, and a reset asks first.
                 Press("live-MouthSmile-pick");
                 yield return Wait(.4);
@@ -167,6 +230,38 @@ namespace Studio.Validation.Tests
                 Assert.AreEqual(1, right().gain);
                 yield return Wait(.3);
                 Assert.AreEqual(DisplayStyle.None, root.Q("live-reset").resolvedStyle.display, "Nothing to reset");
+
+                // The vowels stand together where speaking is set up. The E has no channel of its own and is kept the same way.
+                root.Q<Foldout>("speech").value = true;
+                yield return Wait(.3);
+                CollectionAssert.AreEqual(new[] { "live-JawOpen-pick", "live-MouthStretch-pick", "live-MouthPucker-pick", "live-MouthMid-pick", "live-MouthFunnel-pick" },
+                    root.Q("vowel-shapes").Query<Button>(className: "live-shape").ToList().Select(b => b.name));
+                Assert.IsNull(root.Q("live-expressions").Q("live-JawOpen-pick"), "Only once");
+                FaceRule mid() => preview.TrackingFace.Motion.Profile.mid;
+                Press("live-MouthMid-pick");
+                yield return Wait(.4);
+                root.Q<TextField>("live-search").value = "grin";
+                yield return Wait(.3);
+                Press("live-choice-mouthGrin");
+                Assert.AreEqual("Synthetic live/Face | mouthGrin", mid().key);
+                Assert.AreEqual("mouthGrin", root.Q<Button>("live-MouthMid-pick").text);
+                root.Q<Slider>("live-MouthMid-amount").value = 70;
+                preview.ReloadModel();
+                yield return Wait(.5);
+                Assert.AreEqual(("Synthetic live/Face | mouthGrin", .7f), (mid().key, mid().gain));
+                // Each reset takes back only its own part.
+                Amount(root.Q("live-MouthSmile-pick") == null ? "-left" : "").value = 50;
+                yield return Wait(.3);
+                Press("live-reset");
+                Press("question-yes");
+                Assert.AreEqual(("Synthetic live/Face | mouthGrin", .7f, 1f), (mid().key, mid().gain, left().gain));
+                yield return Wait(.3);
+                Amount(root.Q("live-MouthSmile-pick") == null ? "-left" : "").value = 50;
+                yield return Wait(.3);
+                Press("vowel-shapes-reset");
+                Press("question-yes");
+                Assert.AreEqual(("", 1f, .5f), (mid().key, mid().gain, left().gain));
+                yield return Wait(.3);
 
                 // Kept with the model.
                 Press("live-MouthSmile-pick".Replace("Smile-", "Smile-left-"));

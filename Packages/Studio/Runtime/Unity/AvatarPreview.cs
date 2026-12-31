@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEngine;
@@ -83,12 +84,10 @@ namespace Studio.Validation
         protected virtual string[] ExternalLabels => Array.Empty<string>();
         protected virtual IAvatarBinding LoadExternal(int slot) => throw new InvalidDataException("No adapter");
         public void SelectSource(int slot) { restoring = false; wanted = default; requested = slot; RequestLoad(); }
-        public string Notice => model?.Notice;
         Camera body;
         ExpressionBinding blink;
         public HumanoidHands Hands { get; private set; }
         public FaceSession TrackingFace { get; private set; }
-        SyntheticBlink source;
         Bounds bounds;
         Vector3 eyes, front;
         float fps;
@@ -99,7 +98,6 @@ namespace Studio.Validation
         public float Left { get; private set; }
         public float Right { get; private set; }
         public string Status { get; private set; } = "Waiting";
-        public string Diagnostics { get; private set; }
 
         // Without V-Sync Unity draws as often as it can, over a thousand times a second. That takes the graphics card
         // from the stream and gains nothing. Twice the usual 60 of a stream keeps the movement even.
@@ -138,6 +136,8 @@ namespace Studio.Validation
         {
             // The same model may load again, so its last edits must be on disk first.
             SaveChanges(true);
+            // Another outfit takes its place. The same one gets a new picture below.
+            if (wanted.Outfit?.id != worn.Outfit?.id) TakePicture();
             int slot = requested;
             var choice = wanted;
             IAvatarBinding next = null;
@@ -158,7 +158,7 @@ namespace Studio.Validation
                 if (!animator || !animator.avatar || !animator.avatar.isValid || !animator.isHuman ||
                     (file && animator.runtimeAnimatorController))
                     throw new InvalidDataException("Unsupported Humanoid or active controller");
-                var clothes = choice.Outfit?.garments.Count > 0 ? new GarmentFit(next, Top(next), choice.Outfit.garments) : null;
+                var clothes = choice.Outfit?.garments.Count > 0 ? new GarmentFit(next, Top(next), Wearable(choice.Outfit)) : null;
                 var head = animator.GetBoneTransform(HumanBodyBones.Head);
                 var l = animator.GetBoneTransform(HumanBodyBones.LeftEye);
                 var r = animator.GetBoneTransform(HumanBodyBones.RightEye);
@@ -178,15 +178,10 @@ namespace Studio.Validation
                 var skins = next.Root.GetComponentsInChildren<SkinnedMeshRenderer>(true);
                 // A pose takes face and hair away from where they were measured. Unity must not leave them out there.
                 foreach (var skin in skins) skin.updateWhenOffscreen = true;
-                var weights = skins.SelectMany(s => Enumerable.Range(0, s.sharedMesh.blendShapeCount)
-                    .Select(s.GetBlendShapeWeight)).ToArray();
-                var summary = $"Humanoid | {weights.Length} shapes ({weights.Count(w => w != 0)} nonzero) | " +
-                    $"{mats.Length} materials";
                 var facing = direction.sqrMagnitude > .00001f ? direction.normalized : Vector3.forward;
                 var previous = choice.Outfit?.identity;
                 if (choice.Outfit != null) store.CopyModel(previous, next.Identity);
                 session = new FaceSession(next, facing, new LiveClock(), store, choice.Character?.id);
-                session.BindSpace(hands, previous);
                 if (hands != null) session.Rig.Legs.Size = hands.Surface.Legs;
                 hands?.Relax();
                 PreviewCheck.Validate(renderers, size, facing);
@@ -195,11 +190,13 @@ namespace Studio.Validation
                 BodyShapes shapes = null;
                 byte[] picture = null, portrait = null;
                 FaceView view = null;
+                List<(Transform, Vector3, Quaternion, Vector3)> stand = null;
                 var area = PreviewCheck.HeadArea(animator, center, size.size.y);
                 if (choice.Outfit != null)
                 {
                     clothes?.Show();
                     parts = new ModelParts(Top(next), clothes?.Labels);
+                    FitNew(choice.Outfit, clothes, parts);
                     parts.Apply(choice.Outfit.parts, choice.Outfit.Off);
                     shapes = new BodyShapes(parts);
                     shapes.Apply(choice.Outfit.shapes);
@@ -207,6 +204,7 @@ namespace Studio.Validation
                     view = FaceView.Find(head, facing, shapes, area);
                     materials = new ModelMaterials(parts);
                     materials.Apply(choice.Character, choice.Outfit);
+                    stand = Standing(next.Root.transform, clothes);
                     picture = PreviewCheck.Picture(parts.Visible, size, facing);
                     portrait = PreviewCheck.Portrait(parts.Visible, size, area, facing);
                 }
@@ -232,6 +230,7 @@ namespace Studio.Validation
                 if (!isActiveAndEnabled) return;
                 if (!chosen) Slot = slot;
                 TrackingFace = session;
+                session.Rig.Resetting = UncoverShapes;
                 session = null;
                 approved = controller;
                 model = next;
@@ -241,21 +240,22 @@ namespace Studio.Validation
                 bounds = size;
                 headArea = area;
                 faceView = view;
+                standing = stand;
                 ResetView();
                 eyes = center;
                 front = facing;
-                Diagnostics = summary;
                 bool sameCharacter = choice.Character != null && choice.Character == worn.Character;
                 Parts = parts;
                 Shapes = shapes;
                 Materials = materials;
                 materials = null;
                 LooseFit = clothes?.Loose == true;
+                Clothes = clothes;
                 CommitOutfit(choice, picture, portrait);
                 TakePresets();
                 ResumeExpressions();
                 TrackingFace.KeepFirstUse();
-                Status = $"{ModelName} | {weights.Length} shapes" + releaseError;
+                Status = $"{ModelName} | {skins.Sum(s => s.sharedMesh.blendShapeCount)} shapes" + releaseError;
                 ResetExpression();
                 if (reopen) eyesDirty = false;
                 else SetAuto(true);
@@ -309,7 +309,7 @@ namespace Studio.Validation
                     if (renderer.TryGetComponent(out MeshFilter filter)) mesh = filter.sharedMesh;
                     if (renderer is SkinnedMeshRenderer skin)
                     {
-                        skin.BakeMesh(baked);
+                        skin.BakeMesh(baked, true);
                         mesh = baked;
                     }
                     if (!mesh) continue;
@@ -337,8 +337,7 @@ namespace Studio.Validation
 
         public void SetAuto(bool value)
         {
-            Automatic = value && blink != null && (blink.Combined || blink.Separate);
-            source = Automatic ? new SyntheticBlink(new LiveClock()) : null;
+            Automatic = value && blink != null;
         }
 
         public void Manual(float left, float right)
@@ -375,24 +374,18 @@ namespace Studio.Validation
             TickVoice();
             if (reload) { reload = false; Load(); }
             TickHotkeys();
+            RetrySaves();
             if (model == null) return;
             TickSave();
             FollowFaceMap();
             SaveShapes();
-            TakePicture();
-            TakeExpressionPictures();
+            TakePictures();
             if (TrackingFace.Active)
             {
                 TrackingFace.Tick(Time.unscaledDeltaTime);
                 RememberInput();
                 Left = TrackingFace.Motion.Output[(int)FaceChannel.EyeBlinkLeft];
                 Right = TrackingFace.Motion.Output[(int)FaceChannel.EyeBlinkRight];
-            }
-            else if (Automatic)
-            {
-                float v = source.Tick();
-                if (v != Left || v != Right) eyesDirty = true;
-                Left = Right = v;
             }
             TickRecognition(Time.unscaledDeltaTime);
 
@@ -417,7 +410,9 @@ namespace Studio.Validation
                 eyesDirty = true;
             }
             TickBreath();
+            HoldAccessories();
             TickDoze();
+            TickBlink();
             float lowered = Lowered;
             var movement = TickMotion(Time.unscaledDeltaTime);
             TrackingFace.Rig.Legs.Tick(Stance, breath.Share, Time.unscaledDeltaTime, movement, motionRun);
@@ -436,7 +431,13 @@ namespace Studio.Validation
             else
             {
                 if (!TrackingFace.Study.Playing) TrackingFace.Rig.Rest(torso, shoulders);
-                if (eyesDirty) blink.Apply(Left * open, Right * open);
+                if (eyesDirty)
+                {
+                    // By itself it goes by the settings. By hand it shows the shapes the model came with.
+                    TrackingFace.Rig.Blink(Automatic ? Lid(FaceChannel.EyeBlinkLeft, Left * open) : 0,
+                        Automatic ? Lid(FaceChannel.EyeBlinkRight, Right * open) : 0);
+                    if (!Automatic) blink.Apply(Left * open, Right * open);
+                }
             }
             eyesDirty = false;
             Shapes?.YieldToBlink(mixer.Closing(Shapes, 0), mixer.Closing(Shapes, 1));
@@ -493,6 +494,7 @@ namespace Studio.Validation
             StopVoice();
             StopOutput();
             var error = Release();
+            RetrySaves(true);
             fade?.Dispose();
             fade = null;
             if (error.Length != 0) Debug.LogWarning(error, this);

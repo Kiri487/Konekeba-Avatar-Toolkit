@@ -8,9 +8,12 @@ namespace Studio.Validation
 
     public sealed partial class HumanoidHands
     {
-        // Upright image coordinates in image-width units, shared by all projection modes.
+        // Upright image coordinates in image-width units.
         static Vector2 ScreenPoint(BodyPoint p, bool mirror, float aspect) =>
             new Vector2(mirror ? p.X : -p.X, -p.Y / aspect);
+
+        static float Falloff(float distance, float inner, float outer) =>
+            Mathf.SmoothStep(1, 0, Mathf.InverseLerp(inner, outer, distance));
 
         public readonly Arm Left, Right;
         public readonly float Width;
@@ -25,6 +28,7 @@ namespace Studio.Validation
         public float Gap => Vector3.Distance(Left.Palm, Right.Palm);
         public HandPose Pose { get; private set; }
         readonly Vector3 center, right, front;
+        readonly Quaternion axes;
         readonly float scale;
         readonly Animator animator;
         readonly RuntimeAnimatorController approved;
@@ -46,32 +50,10 @@ namespace Studio.Validation
             Right = new Arm(animator.GetBoneTransform, false, right);
             Left.HalfWidth = Right.HalfWidth = Width * .5f;
             axes = Quaternion.LookRotation(front);
-            bodyBind = Left.Shoulder.parent.rotation;
-            head = animator.GetBoneTransform(HumanBodyBones.Head);
-            if (head)
-            {
-                headBind = head.rotation;
-                float rise = Mathf.Abs(head.position.y - (l.position.y+r.position.y)*.5f);
-                headRadius = Mathf.Max(.035f, rise*.8f);
-                var le = animator.GetBoneTransform(HumanBodyBones.LeftEye);
-                var re = animator.GetBoneTransform(HumanBodyBones.RightEye);
-                if (le && re)
-                {
-                    float spacing = Vector3.Distance(le.position,re.position);
-                    var eyes = (le.position+re.position)*.5f;
-                    if (spacing > .015f && spacing < .25f)
-                    {
-                        headRadius = Mathf.Clamp(spacing*1.55f, headRadius*.65f, headRadius*1.8f);
-                        headCenter = head.InverseTransformPoint(eyes-front*(headRadius*.72f)-Vector3.up*(headRadius*.08f));
-                    }
-                }
-            }
             scale = Mathf.Min(Left.Reach, Right.Reach);
         }
 
         public SurfaceLandmarks Surface { get; private set; } = new SurfaceLandmarks();
-        public bool UseSurface { get; set; }
-        public bool ProjectHand { get; set; }
 
         public void Bind(float height, GameObject visualRoot = null)
         {
@@ -129,20 +111,22 @@ namespace Studio.Validation
             Right.Read(twin, into.RightArm);
         }
 
+        // What was measured so far no longer fits.
+        void ForgetMotion()
+        {
+            ResetUnified();
+            Left.Fingers.Release();
+            Right.Fingers.Release();
+            Left.Motion.Reset();
+            Right.Motion.Reset();
+        }
+
         public void Select(HandPose pose)
         {
             Left.LeaveStance();
             Right.LeaveStance();
-            ResetUnified();
-            ResetContinuous();
-            palmShift = default;
-            plane = default;
-            Left.indexProjection = Right.indexProjection = default;
-            Left.Fingers.Release();
-            Right.Fingers.Release();
+            ForgetMotion();
             Tracking = false;
-            Left.Motion.Reset();
-            Right.Motion.Reset();
             Pose = pose;
             Contact = false;
             active = pose != HandPose.Reset;
@@ -187,22 +171,18 @@ namespace Studio.Validation
         }
 
         public void Track(BodyPose pose, double now, TorsoMotion torso, bool mirror, ArmSettings settings, float dt,
-            HandTracking hands = null, HandSettings fingers = null, bool relativeWrists = false, float aspect = 4f/3,
-            bool basicHands = false, bool nearHeadXY = false, bool indexProjection = false)
+            HandTracking hands = null, HandSettings fingers = null, float aspect = 4f/3)
         {
             if (!settings.Active || !torso.Calibrated || !torso.Enabled)
             {
                 Tick(dt);
                 return;
             }
-            TrackFrame(pose, now, torso.Center, torso.Target, torso.Upper.Width, mirror, settings, dt,
-                hands, fingers, relativeWrists, aspect, basicHands, nearHeadXY:nearHeadXY, indexProjection:indexProjection);
+            TrackFrame(pose, now, torso.Center, torso.Upper.Width, mirror, settings, dt, hands, fingers, aspect);
         }
 
-        internal void TrackFrame(BodyPose pose, double now, TorsoAngles center, TorsoAngles torsoTarget,
-            float width, bool mirror, ArmSettings settings, float dt, HandTracking hands, HandSettings fingers,
-            bool relativeWrists, float aspect, bool basicHands, bool replay = false, bool nearHeadXY = false,
-            bool indexProjection = false)
+        internal void TrackFrame(BodyPose pose, double now, TorsoAngles center, float width, bool mirror,
+            ArmSettings settings, float dt, HandTracking hands, HandSettings fingers, float aspect)
         {
             if (active ||
                 animator.runtimeAnimatorController != approved || !Left.Target || !Right.Target)
@@ -210,21 +190,13 @@ namespace Studio.Validation
                 Tick(dt);
                 return;
             }
+            LeaveGrips();
             Left.LeaveStance();
             Right.LeaveStance();
             if (mirrored != mirror)
             {
-                ResetUnified();
-                ResetContinuous();
-                palmShift = default;
-                plane = default;
-                Left.indexProjection = Right.indexProjection = default;
-                Left.Fingers.Release();
-                Right.Fingers.Release();
+                ForgetMotion();
                 mirrored = mirror;
-                Left.padWeight = Right.padWeight = 0;
-                Left.Motion.Reset();
-                Right.Motion.Reset();
             }
             Tracking = true;
             Contact = false;
@@ -233,22 +205,10 @@ namespace Studio.Validation
             var basis = Quaternion.LookRotation(front) *
                 Quaternion.Inverse(Quaternion.Euler(center.Pitch, center.Yaw * sign, center.Roll * sign));
             dt = Mathf.Clamp(dt,0,.04f);
-            var frame = new SpaceFrame(pose, now, Quaternion.Inverse(axes)*basis, mirror, torsoTarget);
-            bool mapping = (UnifiedEnabled || ContinuousEnabled) && !basicHands && Space?.Draft == null;
-            bool usePlane = !mapping && nearHeadXY && !indexProjection && !basicHands && head && Space?.Draft == null;
-            bool useCalibration = !mapping && !basicHands && !nearHeadXY && !indexProjection;
-            if (usePlane) plane.Observe(frame, pose, now, width);
-            else plane = default;
             bool drive = hands != null && fingers != null && fingers.Valid;
-            bool unified = mapping && UnifiedEnabled && drive;
-            bool continuous = mapping && !unified && drive;
-            if (!unified) ResetUnified();
-            if (!continuous) ResetContinuous();
-            bool useIndex = !mapping && indexProjection && !basicHands && drive && Space?.Draft == null;
+            if (!drive) ResetUnified();
             var l = drive ? (mirror ? hands.Right : hands.Left) : null;
             var r = drive ? (mirror ? hands.Left : hands.Right) : null;
-            bool pair = Surface.PalmsReady && (continuous ? ContinuousPalms : useIndex && UseSurface && ProjectPalms);
-            bool whole = useIndex && UseSurface && ProjectHand;
             void Measure(Arm arm, bool left, HandTrack track)
             {
                 arm.Motion.Tick(pose, now, left != mirror, width, arm.A / arm.Reach, settings);
@@ -257,103 +217,58 @@ namespace Studio.Validation
             }
             Measure(Left,true,l);
             Measure(Right,false,r);
-            bool measuredPair = pair && l.Sequence == hands.Sequence && r.Sequence == hands.Sequence &&
-                Measured(Left,l,pose,now) && Measured(Right,r,pose,now);
-            // A pair moving past the face must not acquire two independent anchors.
-            float pairWeight = 0;
-            var separation = measuredPair ? PalmSeparation(l.Sample,r.Sample,aspect,basis,out pairWeight) : Vector3.zero;
-            if (pairWeight > 0 || (!measuredPair && pair && palmShift != Vector3.zero)) whole = false;
-            Vector3 Prepare(Arm arm, bool left, HandTrack track, out Vector3 target)
+            Vector3 Goal(Arm arm)
             {
-                var modelPad = arm.Palm - arm.Hand.position;
-                if (!useIndex) arm.indexProjection = default;
                 var w = arm.Motion.Wrist;
-                var goal = basis * new Vector3(sign*w.X,w.Y,w.Z) * arm.Reach;
-                var correction = Vector3.zero;
-                if (useCalibration)
-                    correction = Correction(frame, pose, arm, left, track, now, goal, modelPad, dt,
-                        drive ? fingers.hold : 0);
-                else
-                {
-                    arm.padWeight = 0;
-                    if (usePlane) correction = PlanarCorrection(arm, left, goal, dt);
-                    if (useIndex) correction = IndexCorrection(arm, left, track, pose, now, aspect,
-                        goal, whole && Surface.HandReady(left), dt);
-                }
-                target = arm.Upper.position + goal + correction;
-                return correction;
+                return arm.Upper.position + basis * new Vector3(sign*w.X,w.Y,w.Z) * arm.Reach;
             }
-            float palmWeight = 0;
-            void Apply(Arm arm, HandTrack track, Vector3 correction)
+            void Apply(Arm arm, HandTrack track, Vector3 correction, bool mapped)
             {
-                float blend = unified ? ((arm == Left ? unifiedLeft : unifiedRight).Mapped ? 1 : 0) : palmWeight;
-                arm.Track(dt, settings, basis, front, mirror, correction, blend);
+                arm.Track(dt, settings, basis, front, mirror, correction, mapped ? 1 : 0);
                 if (drive) arm.Fingers.Apply(track, now, fingers, dt);
                 arm.TakeStance(dt);
                 arm.FollowPalm();
             }
-            // Prepare both calibrated targets before either IK chain writes to the rig.
-            // Capture all articulated offsets before removing the previous forearm roll.
-            var pads = pair ? (Surface.Palm(false)-Right.Hand.position) -
-                (Surface.Palm(true)-Left.Hand.position) : Vector3.zero;
-            var lc = Prepare(Left, true, l, out var a);
-            var rc = Prepare(Right, false, r, out var b);
-            var shift = Vector3.zero;
-            if (unified)
-            {
-                palmShift = default;
-                SolveUnified(pose,now,aspect,l,r,hands.Sequence,a,b,fingers.hold,out lc,out rc);
-            }
-            else if (continuous)
-            {
-                palmShift = default;
-                SolveContinuous(pose,now,aspect,l,r,a,b,pads,separation,pairWeight,measuredPair,fingers.hold,dt,
-                    out lc,out rc,out palmWeight);
-            }
-            else if (pair && Left.IndexWeight == 0 && Right.IndexWeight == 0 && HasWrist(Left) && HasWrist(Right))
-            {
-                if (measuredPair)
-                {
-                    lastPalmPair = l.Time;
-                    palmWeight = pairWeight;
-                    var error = Vector3.ProjectOnPlane(b-a+pads,front)-separation;
-                    var desired = Vector3.ClampMagnitude(error*.5f,scale*.25f)*palmWeight;
-                    palmShift = Vector3.MoveTowards(palmShift,desired,dt*scale*4);
-                }
-                // Bridge a dropped packet with the previous displacement only.
-                // Both wrists still follow Pose and no sample is reclassified.
-                else if (now < lastPalmPair || now-lastPalmPair > Mathf.Min(fingers.hold,.16f))
-                    palmShift = Vector3.MoveTowards(palmShift,Vector3.zero,dt*scale*2);
-                float reach = Mathf.Min(PalmReach(Left,a,palmShift),PalmReach(Right,b,-palmShift));
-                shift = palmShift * reach;
-                palmWeight *= reach;
-            }
-            else palmShift = default;
-            if (useCalibration && relativeWrists && drive && Space?.Draft == null && frame.Valid &&
-                l.Sequence == hands.Sequence && r.Sequence == hands.Sequence &&
-                Measured(Left,l,pose,now) && Measured(Right,r,pose,now))
-            {
-                var depth = pose.World(mirror ? BodyJoint.RightWrist : BodyJoint.LeftWrist).Z -
-                            pose.World(mirror ? BodyJoint.LeftWrist : BodyJoint.RightWrist).Z;
-                float extension = Mathf.Max((a-Left.Upper.position).magnitude / Left.Reach,
-                    (b-Right.Upper.position).magnitude / Right.Reach);
-                shift = basis * WristSpacing.LeftShift(l.Sample, r.Sample, aspect, mirror,
-                    Quaternion.Inverse(basis) * (b-a), depth, (Left.PadSize+Right.PadSize)*.5f, scale)
-                    * Falloff(extension, .85f, .98f);
-            }
+            // Find both corrections before either arm moves the rig.
+            var lc = Vector3.zero;
+            var rc = Vector3.zero;
             if (drive)
             {
+                SolveUnified(pose,now,aspect,l,r,hands.Sequence,Goal(Left),Goal(Right),fingers.hold,out lc,out rc);
                 Left.Fingers.BeforeArm();
                 Right.Fingers.BeforeArm();
             }
-            Apply(Left, l, lc + shift);
-            Apply(Right, r, rc - shift);
-            if (!replay) Collect(frame, pose, hands, now);
+            Apply(Left, l, lc, unifiedLeft.Mapped);
+            Apply(Right, r, rc, unifiedRight.Mapped);
+            TakeGrips(dt);
+        }
+
+        // Fingers around something in the hand, over tracking and stances. The arms stay free.
+        public void Hold(bool left, HandGrip grip) => (left ? Left : Right).Fingers.Hold(grip);
+
+        // Nothing may read or move the fingers before the grip is off again.
+        void LeaveGrips()
+        {
+            Left.Fingers.LeaveGrip();
+            Right.Fingers.LeaveGrip();
+        }
+
+        void TakeGrips(float dt)
+        {
+            Left.Fingers.TakeGrip(dt);
+            Right.Fingers.TakeGrip(dt);
         }
 
         public void Tick(float dt)
         {
             if (animator.runtimeAnimatorController != approved || !Left.Target || !Right.Target) return;
+            LeaveGrips();
+            MoveArms(dt);
+            TakeGrips(dt);
+        }
+
+        void MoveArms(float dt)
+        {
             if (Tracking) Select(HandPose.Reset);
             if (!active && !Left.TargetMoved && !Right.TargetMoved)
             {

@@ -119,7 +119,6 @@ namespace Studio.Validation
 
         // Sitting down takes the camera along, so the face stays where it is in the picture.
         float Lowered => TrackingFace?.Rig.Legs.Lowered ?? 0;
-        Bounds Follow(Bounds area) => new Bounds(area.center + Vector3.up * Lowered, area.size);
 
         // A model may face away from world Z. Project the measured box onto camera right.
         Vector2 BodySize => new Vector2(

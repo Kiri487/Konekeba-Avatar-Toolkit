@@ -90,6 +90,8 @@ namespace Studio.Validation.Tests
                 Skin(shirt, "Scarf", bones).gameObject.SetActive(false);
                 var beside = Clothes("Beside", "", Vector3.right * .2f);
                 Skin(beside, "Vest", Enumerable.Repeat(Find(beside.transform, "Chest"), 5).ToArray());
+                // Written in another way, but still the same bones.
+                foreach (var t in Find(beside.transform, "Hips").GetComponentsInChildren<Transform>(true)) t.name = t.name.ToUpperInvariant();
                 var stranger = new GameObject("Stranger");
                 made.Add(stranger);
                 Skin(stranger, "Cloak", Enumerable.Repeat(Bone(stranger.transform, "Root", Vector3.zero), 5).ToArray());
@@ -126,7 +128,7 @@ namespace Studio.Validation.Tests
                 bool Dress(string name, string guid, bool replace = false) =>
                     preview.Dress(preview.WornCharacter, preview.WornOutfit, name, guid, replace);
                 bool Seen(string name) => Worn(name).enabled && Worn(name).gameObject.activeInHierarchy;
-                string jaw = preview.TrackingFace.Rig.Map.Labels[(int)FaceChannel.JawOpen];
+                var jaw = preview.TrackingFace.Rig.Map.Labels[(int)FaceChannel.JawOpen];
                 Assert.True(preview.StartTracking("mock", TrackingMode.Face));
                 var camera = preview.TrackingFace.Camera;
                 preview.ShowPart(preview.Parts.Items.Single(p => p.Key == "Bag"), false);
@@ -276,7 +278,7 @@ namespace Studio.Validation.Tests
                     while (Time.realtimeSinceStartupAsDouble < end) yield return null;
                 }
                 yield return Panel();
-                var physics = root.Q("wardrobe-body-1").Q<Foldout>("outfit-physics");
+                var physics = root.Q("wardrobe-settings").Q<Foldout>("outfit-physics");
                 Assert.NotNull(physics);
                 Assert.IsNull(physics.Q<Toggle>("physics-auto"), "Only authored chains");
                 var amount = physics.Q<Slider>("physics-Other-amount");
@@ -295,7 +297,7 @@ namespace Studio.Validation.Tests
                 kept.speed = 1.5f;
                 preview.TunePhysics(MotionPart.Hair, kept);
                 yield return Panel();
-                Button Restore() => root.Q("wardrobe-body-1").Q<Button>("physics-Other-reset");
+                Button Restore() => root.Q("wardrobe-settings").Q<Button>("physics-Other-reset");
                 Restore().GetFirstAncestorOfType<Foldout>().value = true;
                 yield return Panel();
                 Assert.AreEqual(DisplayStyle.Flex, Restore().style.display.value);
@@ -303,6 +305,12 @@ namespace Studio.Validation.Tests
                 {
                     submit.target = Restore();
                     Restore().SendEvent(submit);
+                }
+                Assert.AreNotEqual(Sway.Default, preview.WornOutfit.physics.parts[(int)MotionPart.Other], "Asked first");
+                using (var submit = NavigationSubmitEvent.GetPooled())
+                {
+                    submit.target = root.Q<Button>("question-yes");
+                    root.Q<Button>("question-yes").SendEvent(submit);
                 }
                 yield return Panel();
                 Assert.AreEqual(Sway.Default, preview.WornOutfit.physics.parts[(int)MotionPart.Other]);
@@ -357,41 +365,46 @@ namespace Studio.Validation.Tests
                         root.Q<Button>(id).SendEvent(submit);
                     }
                 }
-                add.Invoke(window, new object[] { null, file });
+                add.Invoke(window, new object[] { null, file, GarmentKind.Unset });
                 StringAssert.Contains("Dropped", root.Q<Label>("wardrobe-hint").text);
-                Assert.AreEqual(DisplayStyle.None, Ask().resolvedStyle.display);
+                Assert.IsNull(Ask());
 
                 // Any outfit can be the base. Nothing happens before the choice.
-                add.Invoke(window, new object[] { character, file });
+                add.Invoke(window, new object[] { character, file, GarmentKind.Unset });
                 yield return Panel();
-                Assert.AreEqual(DisplayStyle.Flex, Ask().resolvedStyle.display);
+                Assert.NotNull(Ask());
                 var bases = root.Q<DropdownField>("dressing-base");
                 Assert.AreEqual(dressed.name, bases.value);
                 CollectionAssert.AreEqual(character.outfits.Select(o => o.name), bases.choices);
                 Press("dress-cancel");
                 yield return Panel();
-                Assert.AreEqual(DisplayStyle.None, Ask().resolvedStyle.display);
+                Assert.IsNull(Ask());
                 Assert.AreSame(dressed, preview.WornOutfit);
 
-                add.Invoke(window, new object[] { character, file });
+                add.Invoke(window, new object[] { character, file, GarmentKind.Unset });
+                bases = root.Q<DropdownField>("dressing-base");
                 bases.value = plain.name;
-                Press("dress-new");
+                Assert.True(root.Q<Toggle>("dressing-new").value, "A set of clothes is an outfit of its own");
+                Press("dress-add");
                 yield return Panel();
                 Assert.AreEqual("Dropped", preview.WornOutfit.name);
                 Assert.AreEqual(1, preview.WornOutfit.garments.Count);
                 Assert.AreEqual(0, plain.garments.Count);
-                Assert.AreEqual(DisplayStyle.None, Ask().resolvedStyle.display);
+                Assert.IsNull(Ask());
                 // The same clothes cannot go on twice.
-                add.Invoke(window, new object[] { character, file });
+                add.Invoke(window, new object[] { character, file, GarmentKind.Unset });
                 yield return Panel();
-                Assert.False(root.Q<Button>("dress-new").enabledSelf || root.Q<Button>("dress-same").enabledSelf);
+                bases = root.Q<DropdownField>("dressing-base");
+                Assert.False(root.Q<Button>("dress-add").enabledSelf);
 
                 // Added to an outfit that already has clothes, in its place and with its switches.
                 count = character.outfits.Count;
                 int place = character.outfits.IndexOf(dressed);
                 bases.value = dressed.name;
                 yield return Panel();
-                Press("dress-same");
+                root.Q<Toggle>("dressing-new").value = false;
+                yield return Panel();
+                Press("dress-add");
                 yield return Panel();
                 var mixed = preview.WornOutfit;
                 Assert.AreEqual(count, character.outfits.Count);

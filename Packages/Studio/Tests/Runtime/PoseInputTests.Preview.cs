@@ -323,6 +323,15 @@ namespace Studio.Validation.Tests
                     Assert.AreNotEqual(chinese, Field("tracking-mode").value);
                 }
 
+                // Neither does another model.
+                var session = preview.TrackingFace;
+                preview.SelectSource(1);
+                end = Time.realtimeSinceStartupAsDouble + .7;
+                while (Time.realtimeSinceStartupAsDouble < end) yield return null;
+                Assert.AreNotSame(session, preview.TrackingFace);
+                Assert.AreEqual(("Camera B", "Mic B", (int)TrackingMode.Face), (Field("devices").value, Field("mics").value, Field("tracking-mode").index));
+                Assert.True(Field("devices").enabledSelf);
+
                 // Nothing chosen after a scan does not bring the last one back.
                 Field("devices").SetValueWithoutNotify("");
                 use.Invoke(null, new object[] { Language.Chinese });
@@ -348,6 +357,52 @@ namespace Studio.Validation.Tests
         public class PlainPreview : AvatarPreview
         {
             protected override bool UsesWardrobe => false;
+        }
+
+        [UnityTest]
+        public IEnumerator AScaledModelIsMeasuredAsItIsSeen()
+        {
+            var original = AvatarPreview.OpenPrefab;
+            var dir = Path.Combine(Path.GetTempPath(), "StudioScale-" + Guid.NewGuid().ToString("N"));
+            var source = new GameObject("Synthetic scale");
+            var host = new GameObject("Scale preview");
+            host.SetActive(false);
+            var avatar = AvatarPreviewTests.Skeleton(source, true);
+            var mesh = new Mesh { vertices = new[] { Vector3.zero, Vector3.up * 1.6f, Vector3.right * .5f }, triangles = new[] { 0, 1, 2, 0, 2, 1 } };
+            mesh.RecalculateNormals();
+            var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                source.AddComponent<Animator>().avatar = avatar;
+                var bone = source.transform.Find("Hips");
+                mesh.boneWeights = Enumerable.Repeat(new BoneWeight { weight0 = 1 }, 3).ToArray();
+                mesh.bindposes = new[] { bone.worldToLocalMatrix };
+                var skin = new GameObject("Skin").AddComponent<SkinnedMeshRenderer>();
+                skin.transform.SetParent(source.transform, false);
+                (skin.sharedMesh, skin.bones, skin.sharedMaterial) = (mesh, new[] { bone }, cube.GetComponent<Renderer>().sharedMaterial);
+                // Some files bring the scale on the object, others on the whole model.
+                skin.transform.localScale = Vector3.one * 100;
+                source.transform.localScale = Vector3.one * .5f;
+                AvatarPreview.OpenPrefab = () => PrefabAdapter.Create(source);
+                var preview = host.AddComponent<DailyTestPreview>();
+                preview.Store = new FaceStore(dir);
+                host.SetActive(true);
+                yield return null;
+                yield return null;
+                Assert.NotNull(preview.TrackingFace);
+                Assert.AreEqual(.8f, preview.ModelHeight, .001f);
+            }
+            finally
+            {
+                AvatarPreview.OpenPrefab = original;
+                host.SetActive(false);
+                UnityEngine.Object.Destroy(host);
+                UnityEngine.Object.Destroy(source);
+                UnityEngine.Object.Destroy(avatar);
+                UnityEngine.Object.Destroy(mesh);
+                UnityEngine.Object.Destroy(cube);
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            }
         }
 
         public class DailyTestPreview : AvatarPreview
@@ -435,8 +490,6 @@ namespace Studio.Validation.Tests
                 old.Motion.Profile.arms.enabled = true;
                 old.Torso.Enabled = true;
                 old.BeginCapture(0);
-                oldHands.Space.Begin();
-                oldHands.Space.Capture(2,old.Now);
 
                 var invalid = new GameObject("Rejected");
                 int rejected = 0;
@@ -455,7 +508,6 @@ namespace Studio.Validation.Tests
                 Assert.True(first.activeInHierarchy && old.Camera.Active && old.Calibrating);
                 Assert.AreSame(old,preview.TrackingFace);
                 Assert.AreSame(oldHands,preview.Hands);
-                Assert.True(oldHands.Space.Taking);
 
                 AvatarPreview.OpenPrefab = CreateModel;
                 preview.SelectSource(0);
@@ -469,20 +521,14 @@ namespace Studio.Validation.Tests
                 Assert.False(old.Active);
                 Assert.False(old.Camera.Active);
                 Assert.False(old.Calibrating);
-                Assert.False(oldHands.Space.Taking);
-                Assert.IsNull(oldHands.Space.Draft);
                 var next = preview.TrackingFace;
                 Assert.AreNotSame(old,next);
                 Assert.AreNotSame(oldHands,preview.Hands);
-                Assert.AreNotSame(oldHands.Space,preview.Hands.Space);
                 Assert.True(next.Active && next.Webcam && next.Camera.Active);
                 Assert.False(next.Calibrating || face.Closed || body.Closed || hand.Closed);
                 hand.Block = false;
                 var second = current.Root;
-                var space = preview.Hands.Space;
-                space.Begin();
                 preview.enabled = false;
-                Assert.IsNull(space.Draft);
                 Assert.IsNull(preview.TrackingFace);
                 Assert.IsNull(preview.Hands);
                 Assert.AreEqual(1,feed.Releases);

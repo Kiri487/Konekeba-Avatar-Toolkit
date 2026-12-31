@@ -9,6 +9,30 @@ namespace Studio.Validation
     {
         bool jellyOpen;
 
+        bool eyesOpen;
+        Toggle blinks, dozes;
+
+        // What the eyes do on their own, without a face to follow.
+        void BuildEyes(VisualElement page)
+        {
+            var fold = Group(page, T("自動眨眼與閉眼"), eyesOpen);
+            fold.name = "own-eyes";
+            fold.RegisterValueChangedCallback(e => { if (e.target == fold) eyesOpen = e.newValue; });
+            blinks = TickBox(fold, T("未偵測到臉部時眨眼"), "idle-blink", on => { if (Dressing) preview.Blinks = on; },
+                T("暫停追蹤、僅使用麥克風或未偵測到臉部時，都會眨眼。\n所有角色共用。"));
+            dozes = TickBox(fold, T("離席時閉眼"), "doze", on => { if (Dressing) preview.SetDoze(on); },
+                T("約 3 秒未偵測到臉部時會閉眼，說話或手入鏡時除外。\n依角色保存。"));
+            dozes.AddToClassList("model-only");
+        }
+
+        void RefreshEyes(bool ready)
+        {
+            blinks.SetEnabled(ready);
+            dozes.SetEnabled(ready);
+            blinks.SetValueWithoutNotify(!Daily.blinkOff);
+            if (ready) dozes.SetValueWithoutNotify(preview.Dozes);
+        }
+
         void BuildEyeRebound(VisualElement page, EyeReboundSettings defaults)
         {
             var fold = Group(page, T("果凍眼"), jellyOpen);
@@ -26,23 +50,26 @@ namespace Studio.Validation
             syncSettings.Add(s =>
             {
                 var map = s.Rig.Map;
-                hint.text = map.HasIrisRebound ? "" :
-                    map.HasLidRebound ? T("此模型僅支援眼皮回彈。") : T("此模型不支援果凍眼。");
+                hint.text = map.HasIrisRebound || map.HasLidRebound ? "" :
+                    s.Rig.Locked ? T("此模型不支援果凍眼。") : T("未找到可自動配對的形狀，請在下方選擇。");
             });
             EyeReboundSettings Eye(FaceSession s) => s.Motion.Profile.rebound;
             Switch(group, T("啟用果凍眼"), "rebound-enabled", s => Eye(s).enabled,
                 (s,v) => { Eye(s).enabled = v; s.Rig.Map.ResetRebound(); }, defaults.enabled);
-            Number(group, T("回彈時間"), "rebound-duration", .8f, defaults.duration,
-                s => Eye(s).duration, (s,v) => Eye(s).duration = v, .18f, true);
-            Number(group, T("眼皮上抬 (%)"), "rebound-lid", 100, defaults.lid,
+            Number(group, F("{0}（ms）", T("回彈時間")), "rebound-duration", .8f, defaults.duration,
+                s => Eye(s).duration, (s,v) => Eye(s).duration = v, .18f, UnitSlider.Milliseconds);
+            Number(group, T("眼皮上抬（%）"), "rebound-lid", 100, defaults.lid,
                 s => Eye(s).lid, (s,v) => Eye(s).lid = v);
-            Number(group, T("虹膜放大 (%)"), "rebound-expansion", 100, defaults.expansion,
+            BuildJellyShapes(group, ReboundPart.Lids);
+            Number(group, T("虹膜放大（%）"), "rebound-expansion", 100, defaults.expansion,
                 s => Eye(s).expansion, (s,v) => Eye(s).expansion = v);
-            Number(group, T("回彈時縮小"), "rebound-compression", 20, defaults.compression,
+            BuildJellyShapes(group, ReboundPart.Bigger);
+            Number(group, T("虹膜縮小（%）"), "rebound-compression", 20, defaults.compression,
                 s => Eye(s).compression, (s,v) => Eye(s).compression = v);
-            Number(group, T("第二彈力道 (%)"), "rebound-second", 200, defaults.second,
+            BuildJellyShapes(group, ReboundPart.Smaller);
+            Number(group, T("二次回彈強度（%）"), "rebound-second", 200, defaults.second,
                 s => Eye(s).second, (s,v) => Eye(s).second = v);
-            ResetGroup(fold, group, fold.text, ModelSection.EyeRebound, fold);
+            ResetGroup(fold, group, fold.text, ModelSection.EyeRebound);
         }
 
         static readonly string[] ChannelNames =

@@ -10,10 +10,11 @@ namespace Studio.Validation
     {
         const string Styles = "Packages/com.kiri487.konekeba/Editor/StudioWindow.uss";
         static readonly string[] Titles = { "直播", "校正", "設定", "診斷", "衣櫃", "表情|分頁", "動作", "關於" };
-        const int SettingsPage = 2, DiagnosticsPage = 3, AboutPage = 7;
+        // Places in the titles above.
+        const int LivePage = 0, CalibrationPage = 1, SettingsPage = 2, DiagnosticsPage = 3, WardrobePage = 4, ExpressionPage = 5, MotionPage = 6, AboutPage = 7;
         // The wardrobe, expressions and motion are used while live, so their tabs sit next to the live page.
         // Diagnostics and the page about the program have no tab. Buttons in the settings lead there.
-        static readonly int[] Order = { 0, 4, 5, 6, 1, 2 };
+        static readonly int[] Order = { LivePage, WardrobePage, ExpressionPage, MotionPage, CalibrationPage, SettingsPage };
         static string PressPlay => T("請先按右上角「▶ 開始使用」");
         readonly Button[] tabs = new Button[Titles.Length];
         readonly ScrollView[] pages = new ScrollView[Titles.Length];
@@ -53,6 +54,7 @@ namespace Studio.Validation
         {
             Fit();
             EditorApplication.playModeStateChanged += ModeChanged;
+            SceneView.duringSceneGui += DrawHandle;
         }
 
         // The other languages need more room for the same words.
@@ -79,10 +81,11 @@ namespace Studio.Validation
         void OnDisable()
         {
             EditorApplication.playModeStateChanged -= ModeChanged;
+            SceneView.duringSceneGui -= DrawHandle;
             StopReading();
             ClearPictures();
             ClearExpressionPictures();
-            if (preview) { preview.Marked = null; preview.TryShapes(); }
+            if (preview) { preview.FinishLook(); preview.Marked = null; preview.TryShapes(); preview.TryMaterial(); }
             preview = null;
             boundSession = null;
         }
@@ -95,7 +98,7 @@ namespace Studio.Validation
             Refresh(state == PlayModeStateChange.EnteredPlayMode);
         }
 
-        static string NoScene => T("此場景無法顯示角色。請停止 Play 後按「▶ 開始使用」。");
+        static string NoScene => T("此場景無法顯示角色。請按「■ 停止使用」，再按「▶ 開始使用」。");
         Button begin, end;
         // Replaced in tests, which run in Play themselves.
         internal static System.Action EndPlay = EditorApplication.ExitPlaymode;
@@ -116,12 +119,17 @@ namespace Studio.Validation
             end.tooltip = T("關閉追蹤、麥克風與輸出，並結束 Play。設定會自動保存。");
         }
 
+        void AllowBegin()
+        {
+            begin.SetEnabled(question == null && !EditorApplication.isPlayingOrWillChangePlaymode);
+            end.SetEnabled(question == null && EditorApplication.isPlayingOrWillChangePlaymode);
+        }
+
         void RefreshBegin(bool playing)
         {
-            begin.style.display = playing ? DisplayStyle.None : DisplayStyle.Flex;
-            begin.SetEnabled(!EditorApplication.isPlayingOrWillChangePlaymode);
+            Display(begin, !playing);
             Display(end, playing);
-            end.SetEnabled(EditorApplication.isPlayingOrWillChangePlaymode);
+            AllowBegin();
             RefreshStatus(playing);
             Display(mode, playing && EditorApplication.isPaused);
         }
@@ -154,6 +162,7 @@ namespace Studio.Validation
                 int index = i;
                 var tab = new Button(() => Select(index)) { text = T(Titles[i]), name = "tab-" + i };
                 tab.AddToClassList("tab");
+                DropFocus(tab);
                 nav.Add(tab);
                 tabs[i] = tab;
             }
@@ -170,23 +179,20 @@ namespace Studio.Validation
             syncSaved.Clear();
             settingsBodies.Clear();
             sectionResets.Clear();
-            BuildDaily(pages[0]);
-            BuildCalibration(pages[1]);
-
-            BuildSettings(pages[2]);
-
-            BuildDiagnostics(pages[3]);
-            BuildWardrobe(pages[4]);
-            BuildExpressions(pages[5]);
-            BuildMotion(pages[6]);
+            BuildDaily(pages[LivePage]);
+            BuildCalibration(pages[CalibrationPage]);
+            BuildSettings(pages[SettingsPage]);
+            BuildDiagnostics(pages[DiagnosticsPage]);
+            BuildWardrobe(pages[WardrobePage]);
+            BuildExpressions(pages[ExpressionPage]);
+            BuildMotion(pages[MotionPage]);
             BuildAbout(pages[AboutPage]);
 
             Select(Mathf.Clamp(selected, 0, pages.Length - 1));
             OnInspectorUpdate();
         }
 
-        // Settings, expressions, motion.
-        static bool SharesSettings(int page) => page == 2 || page == 5 || page == 6;
+        static bool SharesSettings(int page) => page == LivePage || page == SettingsPage || page == ExpressionPage || page == MotionPage;
 
         void Select(int index)
         {
@@ -197,15 +203,24 @@ namespace Studio.Validation
             CloseMaterial();
             CloseExpression();
             CloseLivePicker();
+            // Whichever list it came from. The pointer may not have left it yet.
+            if (Dressing) preview.TryShapes();
             lastExpressions.Clear();
+            FinishLook();
             for (int i = 0; i < pages.Length; i++)
             {
                 tabs[i]?.EnableInClassList("selected", i == (index == DiagnosticsPage || index == AboutPage ? SettingsPage : index));
-                pages[i].style.display = i == index ? DisplayStyle.Flex : DisplayStyle.None;
+                Display(pages[i], i == index);
             }
             if (SharesSettings(index)) RefreshSettings();
-            if (index == 2) RefreshSetup(EditorApplication.isPlaying);
-            if (index == 3) RefreshDiagnostics();
+            if (index == SettingsPage) RefreshSetup(EditorApplication.isPlaying);
+            if (index == DiagnosticsPage) RefreshDiagnostics();
+        }
+
+        // The cards show what was decided on, and nothing that was tried on the way there.
+        void FinishLook()
+        {
+            if (Dressing) preview.FinishLook();
         }
 
         // Refresh never opens an input or modifies the model.
@@ -225,8 +240,8 @@ namespace Studio.Validation
                     // Clear labels and shape paths from the previous instance on leaving Play.
                     StopReading();
                     hotkeyNotice = null;
-                    pages[3].Clear();
-                    BuildDiagnostics(pages[3]);
+                    pages[DiagnosticsPage].Clear();
+                    BuildDiagnostics(pages[DiagnosticsPage]);
                 }
             }
             RefreshBegin(playing);
@@ -241,47 +256,10 @@ namespace Studio.Validation
             RefreshArmGuide();
             RefreshCalibration(session);
             if (SharesSettings(selected) || session == null) RefreshSettings();
-            if (selected == 3 || session == null) RefreshDiagnostics();
+            if (selected == DiagnosticsPage || session == null) RefreshDiagnostics();
         }
 
         static string State(TrackerStats stats, double now) => stats.Error != null ? T("異常") :
             !stats.Ready ? T("載入中") : stats.Tracking(now) ? T("追蹤中") : T("未偵測到");
-
-        static VisualElement Add(VisualElement parent, string style)
-        {
-            var element = new VisualElement();
-            element.AddToClassList(style);
-            parent.Add(element);
-            return element;
-        }
-
-        static Label Text(VisualElement parent, string text, string style)
-        {
-            var label = new Label(text);
-            label.AddToClassList(style);
-            parent.Add(label);
-            return label;
-        }
-
-        static VisualElement Section(VisualElement page, string title)
-        {
-            Text(page, title, "heading");
-            return Add(page, "summary");
-        }
-
-        static Label Row(VisualElement section, string title)
-        {
-            var row = Add(section, "row");
-            Text(row, title, "key");
-            return Text(row, "", "value");
-        }
-
-        static Foldout Group(VisualElement page, string title, bool expanded = false)
-        {
-            var group = new Foldout { text = title, value = expanded };
-            group.AddToClassList("guide");
-            page.Add(group);
-            return group;
-        }
     }
 }

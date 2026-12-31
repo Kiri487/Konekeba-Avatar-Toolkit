@@ -184,16 +184,49 @@ namespace Studio.Validation.Tests
                 var settings = (TextureImporter)AssetImporter.GetAtPath(imported[0]);
                 Assert.AreEqual((512, TextureWrapMode.Clamp), (settings.maxTextureSize, settings.wrapMode));
 
-                // One object by itself wins over the rest, also when the rest changes afterwards.
+                // One object by itself wins over the rest, until all of them are changed.
                 yield return Panel();
                 Load("Red.png", Color.red, set, "Shorts");
                 imported.Add(AssetDatabase.GetAssetPath(On("Shorts").mainTexture));
                 Assert.AreEqual(("Blue", "Red"), (On("Shirt").mainTexture.name, On("Shorts").mainTexture.name));
                 Load("Again.png", Color.red, set);
                 Assert.AreEqual("Red", On("Shirt").mainTexture.name, "The same picture is not copied twice");
+                Assert.IsNull(preview.ChosenMaterial(Slot("Test_Set"), Part("Shorts")), "Nothing of its own is left");
+                Load("Blue.png", Color.blue, set, "Shorts");
+                Load("Again.png", Color.red, set);
+                Assert.AreSame(On("Shirt"), On("Shorts"), "All means all");
+
+                // A material of its own stays below a new picture and new colors, a picture below new colors.
+                var turned = new Recolor { on = true, hue = 120 };
+                Assert.True(preview.SetMaterial(Slot("Test_Set"), Part("Shorts"), AvatarPreview.MaterialKey(hair)));
+                Assert.True(preview.SetColor(Slot("Test_Set"), Part("Shorts"), new Recolor { hue = 60 }));
+                Load("Blue.png", Color.blue, set);
+                var own = preview.ChosenMaterial(Slot("Test_Set"), Part("Shorts"));
+                Assert.AreEqual((AvatarPreview.MaterialKey(hair), "", "Blue"), (own.material, own.color.Id, On("Shorts").mainTexture.name));
+                Load("Red.png", Color.red, set, "Shorts");
+                Assert.True(preview.SetColor(Slot("Test_Set"), null, turned));
+                own = preview.ChosenMaterial(Slot("Test_Set"), Part("Shorts"));
+                Assert.AreEqual((AvatarPreview.MaterialKey(hair), AssetDatabase.AssetPathToGUID(imported[1]), turned.Id), (own.material, own.image, own.color.Id));
+                Assert.AreEqual(turned.Id, preview.ColorOf(Slot("Test_Set"), null).Id);
+                // Back to no colors reaches it too.
+                Assert.True(preview.SetColor(Slot("Test_Set"), null, new Recolor()));
+                Assert.AreEqual("", preview.ColorOf(Slot("Test_Set"), Part("Shorts")).Id);
+                Assert.AreEqual(("Blue", "Red"), (On("Shirt").mainTexture.name, On("Shorts").mainTexture.name));
+                // Only colors of its own, while the others have none.
+                Assert.True(preview.SetMaterial(Slot("Test_Set"), null, Slot("Test_Set").Source));
+                Assert.True(preview.SetColor(Slot("Test_Set"), Part("Shorts"), turned));
+                Assert.True(preview.SetColor(Slot("Test_Set"), null, new Recolor()));
+                Assert.IsNull(preview.ChosenMaterial(Slot("Test_Set"), Part("Shorts")));
+
+                Assert.True(preview.SetMaterial(Slot("Test_Set"), Part("Shorts"), AvatarPreview.MaterialKey(hair)));
                 Assert.True(preview.SetMaterial(Slot("Test_Set"), null, AvatarPreview.MaterialKey(night)));
                 Assert.AreSame(night, On("Shirt"));
-                Assert.AreEqual("Red", On("Shorts").mainTexture.name);
+                Assert.AreSame(night, On("Shorts"));
+                Assert.True(preview.SetMaterial(Slot("Test_Set"), Part("Shorts"), AvatarPreview.MaterialKey(hair)));
+                Assert.True(preview.SetMaterial(Slot("Test_Set"), null, Slot("Test_Set").Source));
+                Assert.AreSame(cloth, On("Shirt"));
+                Assert.AreSame(cloth, On("Shorts"), "Also with the original");
+                Assert.True(preview.SetMaterial(Slot("Test_Set"), null, AvatarPreview.MaterialKey(night)));
                 Show("image", set);
                 Import("Broken.png", new byte[] { 1, 2, 3 }, "image-pick");
                 Assert.AreSame(night, On("Shirt"));
@@ -216,18 +249,67 @@ namespace Studio.Validation.Tests
                 Load("Red.png", Color.red, set, "Shorts");
                 Assert.AreSame(cloth, On("Shirt"));
 
-                // The other page of the wardrobe.
-                Click("wardrobe-page-1");
-                Assert.AreEqual(DisplayStyle.None, window.rootVisualElement.Q("wardrobe-body-0").style.display.value);
                 yield return Panel();
 
                 // Materials of the project can be picked. Names in common come first.
                 Show("choose", set);
                 yield return Panel();
                 Assert.Greater(window.rootVisualElement.Q("material-panel").resolvedStyle.borderLeftWidth, 1, "Set apart from the rows");
+                // Resting on one shows it on the model. Nothing is chosen, kept or taken a picture of.
+                void Point<T>(VisualElement at) where T : PointerEventBase<T>, new()
+                {
+                    using var e = PointerEventBase<T>.GetPooled();
+                    e.target = at;
+                    at.SendEvent(e);
+                }
+                VisualElement Night() => window.rootVisualElement.Q("material-pick-" + AvatarPreview.MaterialKey(night));
+                var shorts = On("Shorts");
+                yield return Panel();
+                yield return Panel();
+                int pictures = preview.PictureVersion;
+                Point<PointerOverEvent>(Night().Q<Image>());
+                Assert.AreSame(cloth, On("Shirt"), "Not while passing over it");
+                yield return Panel();
+                Assert.AreSame(night, On("Shirt"));
+                Assert.AreSame(night, On("Shorts"), "Also what was changed by itself");
+                Assert.AreSame(hair, On("Shorts", 1));
+                Assert.IsNull(preview.ChosenMaterial(Slot("Test_Set")));
+                Assert.AreSame(cloth, preview.Materials.Shown(Slot("Test_Set")));
+                Assert.False(Night().ClassListContains("live"));
+                yield return Panel();
+                Assert.AreEqual(pictures, preview.PictureVersion);
+                Point<PointerLeaveEvent>(window.rootVisualElement.Q("material-list"));
+                Assert.AreSame(cloth, On("Shirt"));
+                Assert.AreSame(shorts, On("Shorts"));
+                Point<PointerOverEvent>(Night());
+                Point<PointerLeaveEvent>(window.rootVisualElement.Q("material-list"));
+                yield return Panel();
+                Assert.AreSame(cloth, On("Shirt"), "Left again before it was shown");
+                Click("material-place-Shorts");
+                yield return Panel();
+                Point<PointerOverEvent>(Night());
+                yield return Panel();
+                Assert.AreSame(night, On("Shorts"));
+                Assert.AreSame(cloth, On("Shirt"), "Only the chosen object");
+                Click("material-place-");
+                yield return Panel();
+                Assert.AreSame(shorts, On("Shorts"), "Closing the list ends it");
+                Point<PointerOverEvent>(Night());
+                yield return Panel();
+                StringAssert.EndsWith("•", window.rootVisualElement.Q<Button>("material-place-Shorts").text);
                 Click("material-pick-" + AvatarPreview.MaterialKey(night));
                 Assert.AreSame(night, On("Shirt"));
+                Assert.AreSame(night, On("Shorts"), "As it was shown");
+                StringAssert.DoesNotContain("•", window.rootVisualElement.Q<Button>("material-place-Shorts").text);
+                // What was replaced is not lost as long as the panel is open.
+                Click("material-last");
+                Assert.AreSame(cloth, On("Shirt"));
+                Assert.AreEqual("Red", On("Shorts").mainTexture.name);
+                yield return Panel();
+                yield return Panel();
+                Click("material-pick-" + AvatarPreview.MaterialKey(night));
                 yield return null;
+                Load("Red.png", Color.red, set, "Shorts");
 
                 // Clothes belong to one outfit and never offer the others. Hair starts with all of them.
                 Load("Pink.png", Color.magenta, hairKey);
@@ -257,6 +339,8 @@ namespace Studio.Validation.Tests
                 Assert.True(Others().value);
                 Click("material-restore");
                 Assert.AreEqual(0, character.materials.Count);
+                Assert.True(preview.SetColor(Slot("Test_Hair"), null, new Recolor { blend = DyeBlend.Screen }));
+                Assert.False(preview.WornOutfit.ownMaterials.Contains(hairKey), "Colors that change nothing part no outfit from the others");
                 Others().value = false;
                 Assert.AreSame(hair, On("Hair_Front"));
                 Assert.AreEqual(1, character.materials.Count);
@@ -294,6 +378,17 @@ namespace Studio.Validation.Tests
                 Assert.AreEqual("Pink", On("Hair_Front").mainTexture.name);
                 preview.Wear(character, first);
                 character.outfits.Remove(third);
+
+                // Once an object is hidden, the open panel no longer changes it.
+                yield return Panel();
+                Show("color", set, "Shirt");
+                var scope = windowType.GetField("openPart", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                Assert.AreSame(Part("Shirt"), scope.GetValue(window));
+                Assert.True(preview.ShowPart(Part("Shirt"), false));
+                yield return Panel();
+                Assert.IsNull(scope.GetValue(window));
+                Assert.True(preview.ShowPart(Part("Shirt"), true));
+                yield return Panel();
 
                 // One object gets other colors. Its picture and the others stay.
                 void Pixel(Color expected, Texture picture, string about)

@@ -11,6 +11,9 @@ namespace Studio.Validation
         bool Read(ref Color32[] pixels, out int width, out int height);
     }
 
+    // Why the camera is off, when it was not the camera.
+    public enum TrackerFault { None, Missing, Stopped }
+
     public sealed partial class FaceCamera : IDisposable
     {
         public const int FirstFrameTimeout = 15;
@@ -36,6 +39,9 @@ namespace Studio.Validation
         public string InputStatus { get; private set; } = "";
         public bool Active => camera != null;
         public string Status { get; private set; } = "Camera off";
+        public TrackerFault Fault { get; private set; }
+        public bool Blocked => BlockedProgramException.Named(Status) || BlockedProgramException.Named(PoseStats.Error) ||
+            BlockedProgramException.Named(HandStats.Error);
         public int Drops => worker?.Dropped ?? 0;
         public float Fps { get; private set; }
         public string Size { get; private set; } = "-";
@@ -72,7 +78,7 @@ namespace Studio.Validation
             if (!Active) return false;
             try
             {
-                if (worker.Error != null) { Stop(worker.Error); return false; }
+                if (worker.Error != null) { Stop(worker.Error); Fault = TrackerFault.Stopped; return false; }
                 // Device enumeration and Play() can block. Start the first-frame
                 // deadline only when Unity can actually poll the texture.
                 if (firstPoll < 0) firstPoll = window = now;
@@ -123,10 +129,7 @@ namespace Studio.Validation
                 PollPose(now);
                 bool updated = FaceStats.Poll(worker, now, buffer, out sequence, out time, out valid);
                 if (handWorker != null)
-                {
-                    if (updated) Hands.Face(sequence, time, valid, now);
                     PollHands(now);
-                }
                 return updated;
             }
             catch (Exception ex)
@@ -197,6 +200,7 @@ namespace Studio.Validation
             ReleaseWorker(ref worker);
             pixels = null;
             Status = status;
+            Fault = TrackerFault.None;
             var previous = camera;
             camera = null;
             count = 0;

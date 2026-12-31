@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
 using static Studio.Words;
@@ -36,7 +35,7 @@ namespace Studio.Validation
                 setupState.text = StudioSetup.Problem != null ? "" : repaired ? T("已修復追蹤與輸出程式。") : T("追蹤與輸出程式完整。");
                 OnInspectorUpdate();
             });
-            setupCheck.tooltip = T("追蹤或輸出程式遺失時，從安裝包還原。");
+            setupCheck.tooltip = T("追蹤或輸出程式遺失時，從安裝包恢復。");
             setupState = Text(page, "", "mapping-state");
         }
 
@@ -61,10 +60,10 @@ namespace Studio.Validation
 
         void RefreshSetup(bool playing)
         {
-            setupNotice.style.display = StudioSetup.Problem != null ? DisplayStyle.Flex : DisplayStyle.None;
+            Display(setupNotice, StudioSetup.Problem != null);
             setupText.text = StudioSetup.Problem ?? "";
             setupNotice.SetEnabled(!playing);
-            if (selected != 2) return;
+            if (selected != SettingsPage) return;
             setupCheck?.SetEnabled(!playing);
             foreach (var (extra, add) in extraButtons)
             {
@@ -72,7 +71,7 @@ namespace Studio.Validation
                 add.text = installed ? T("已安裝") : foreign ? T("已在專案中") : "GitHub";
                 add.SetEnabled(!installed && !foreign);
             }
-            extraState.text = playing ? T("請停止 Play 後再安裝。") : T("由原作者提供，請在官方頁面下載。安裝步驟見 README。");
+            extraState.text = playing ? T("請按「■ 停止使用」後再安裝。") : T("由原作者提供，請在官方頁面下載。安裝步驟見 README。");
             // Nothing left to install, nothing to say.
             Display(extraState, ExtrasMissing);
         }

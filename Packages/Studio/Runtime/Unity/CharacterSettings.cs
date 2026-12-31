@@ -25,7 +25,7 @@ namespace Studio.Validation
             if (!known) KeepUsableShapes(next);
             else
             {
-                for (int i = 0; i < next.rules.Length; i++) next.rules[i].key = model.rules[i].key;
+                KeepShapes(next, model);
                 next.arms = model.arms;
                 next.fingers = model.fingers;
                 next.surface = model.surface;
@@ -34,17 +34,33 @@ namespace Studio.Validation
             return known ? result : found;
         }
 
+        static void KeepShapes(FaceProfile next, FaceProfile model)
+        {
+            for (int i = 0; i < next.rules.Length; i++) next.rules[i].key = model.rules[i].key;
+            next.mid.key = model.mid.key;
+            (next.rebound.lids, next.rebound.bigger, next.rebound.smaller) = (model.rebound.lids, model.rebound.bigger, model.rebound.smaller);
+            next.wideShapes = model.wideShapes;
+        }
+
         // A shape chosen by hand on another model is kept only if this model has it too.
         void KeepUsableShapes(FaceProfile profile)
         {
-            foreach (var rule in profile.rules)
+            foreach (var rule in profile.rules.Append(profile.mid))
                 if (!string.IsNullOrEmpty(rule.key) && rule.key != FaceMap.Disabled && Rig.Shapes.All(s => s.Key != rule.key))
                     rule.key = "";
+            foreach (ReboundPart part in System.Enum.GetValues(typeof(ReboundPart)))
+            {
+                var own = profile.ShapesOf(part);
+                if (!own.chosen || own.shapes.Length == 0) continue;
+                own.shapes = own.shapes.Where(x => Rig.Shapes.Any(s => s.Key == x.left) && Rig.Shapes.Any(s => s.Key == x.right)).ToArray();
+                // Nothing left of the choice, so this model goes by its own names.
+                own.chosen = own.shapes.Length > 0;
+            }
         }
 
         // Copies another character's values once. Both are independent afterwards.
-        // Without hands, this model keeps its own arms, fingers and surface points.
-        internal bool Borrow(string otherCharacter, string otherModel, bool hands)
+        // A model that someone else wears too keeps its own shapes, arms, fingers and surface points.
+        internal bool Borrow(string otherCharacter, string otherModel, bool alone)
         {
             if (avatar == null) return false;
             var model = new FaceMotion();
@@ -58,8 +74,9 @@ namespace Studio.Validation
             }
             var previous = Motion.Profile;
             var next = shared.Profile;
-            KeepUsableShapes(next);
-            var source = hands && tuned ? model.Profile : previous;
+            if (alone) KeepUsableShapes(next);
+            else KeepShapes(next, previous);
+            var source = alone && tuned ? model.Profile : previous;
             next.arms = source.arms;
             next.fingers = source.fingers;
             next.surface = source.surface;

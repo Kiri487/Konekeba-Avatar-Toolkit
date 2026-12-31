@@ -28,7 +28,6 @@ namespace Studio.Validation
         double syntheticTime = -1, start, statsTime, captureStart;
         int frames;
         FaceCapture capture;
-        SpatialCalibration space;
         public int Guide { get; private set; }
         int position;
         int[] Steps => FaceCapture.Guides[Guide];
@@ -180,7 +179,6 @@ namespace Studio.Validation
             if (Study.Busy) Study.Stop();
             Paused = false;
             InputDevice = PausedDevice = null;
-            space?.Interrupt();
             Motion.Reset();
             Rig.Map.ResetRebound();
             Torso.Reset();
@@ -215,8 +213,6 @@ namespace Studio.Validation
             if (Study.Busy) Study.Stop();
             Active = false;
             capture = null;
-            space?.Cancel();
-            space = null;
             Torso.Reset();
             Camera.Dispose();
         }
@@ -273,12 +269,6 @@ namespace Studio.Validation
                 Torso.Reset();
         }
 
-        public void BindSpace(HumanoidHands hands, string previous = null)
-        {
-            hands?.BindSpace(store, avatar, string.IsNullOrEmpty(previous) ? null : "avatar-" + previous);
-            space?.Cancel();
-            space = hands?.Space;
-        }
         public double Now => clock.Now;
 
         public void ApplyHands(HumanoidHands hands, float dt)
@@ -297,22 +287,10 @@ namespace Studio.Validation
                 Study.Replay(this,hands);
                 return;
             }
-            hands.Space?.Tick(clock.Now);
-            if (!Active || !Webcam || !Camera.Active || !Camera.PoseEnabled || !Camera.HandsEnabled ||
-                !Torso.Enabled || !Motion.Profile.arms.Active || hands.Manual)
-                hands.Space?.Interrupt();
             double now = clock.Now;
             if (Active && Webcam && Camera.Active && Camera.PoseEnabled)
-            {
-                float Angle(C channel) => Motion.Raw[(int)channel] - Motion.Calibration.neutral[(int)channel];
-                float sign = Motion.MirrorMotion ? -1 : 1;
-                hands.PerformerHead = Motion.State == FaceState.Live
-                    ? Quaternion.Euler(Angle(C.Pitch), sign*Angle(C.Yaw), sign*Angle(C.Roll))
-                    : Rig.Head.Actual;
                 hands.Track(Camera.Pose, now, Torso, Motion.MirrorMotion, Motion.Profile.arms, dt,
-                    Camera.HandsEnabled ? Camera.Hands : null, Fingers, aspect:Camera.Aspect,
-                    basicHands:!hands.UnifiedEnabled && hands.Space?.Draft == null);
-            }
+                    Camera.HandsEnabled ? Camera.Hands : null, Fingers, Camera.Aspect);
             else hands.Tick(dt);
             if (Study.Recording) Study.Capture(this,hands,now,dt);
         }
@@ -387,9 +365,9 @@ namespace Studio.Validation
 
         public void Remap(params (C channel, string key)[] changes)
         {
-            foreach (var (channel, key) in changes) Motion.Profile.rules[(int)channel].key = key;
+            foreach (var (channel, key) in changes) Motion.Profile.RuleFor(channel).key = key;
             Rig.Bind(Motion.Profile);
-            Message = Rig.Map.Labels[(int)changes[0].channel];
+            Message = Rig.Map.Label(changes[0].channel).ToString();
         }
 
         public void Save(bool mapping)

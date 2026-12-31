@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using UnityEditor;
 using UnityEngine;
 using UnityEngine.UIElements;
 using static Studio.Words;
@@ -11,9 +10,10 @@ namespace Studio.Validation
     // Expressions as a list, one click each. The gear unfolds the settings inside the line.
     public sealed partial class StudioWindow
     {
-        VisualElement expressionPage, expressionCards, expressionPanel;
+        VisualElement expressionPage, expressionCards, expressionPanel, expressionShapes;
+        ListView expressionFound;
         Label expressionHint;
-        Slider expressionFade;
+        UnitSlider expressionFade;
         Button expressionNone, expressionLast;
         Label expressionNoneName;
         readonly List<Texture2D> expressionPictures = new List<Texture2D>();
@@ -38,19 +38,15 @@ namespace Studio.Validation
             expressionHint = Text(page, "", "hint");
             expressionHint.name = "expression-hint";
             BuildLive(page);
+            BuildEyes(page);
             BuildEyeRebound(page, new FaceProfile().rebound);
             BuildSpeech(page);
             Text(page, T("自訂表情"), "heading").name = "own-expressions";
             expressionPage = Add(page, "settings");
             expressionKeysOn = KeySwitch(expressionPage, T("啟用表情快捷鍵"), "expression-keys-on", v => preview.ExpressionKeysEnabled = v);
-            expressionFade = new Slider(T("漸變（秒）"), 0, 1) { name = "expression-fade", showInputField = true, tooltip = T("切換時間，0 為立即切換。") };
-            expressionFade.AddToClassList("shape");
+            expressionFade = new UnitSlider(F("{0}（ms）", T("切換時間")), "expression-fade", 0, 1,
+                v => { if (Dressing) preview.ExpressionFade = v; }, UnitSlider.Milliseconds) { tooltip = T("0 為立即切換。") };
             expressionFade.AddToClassList("saved");
-            expressionFade.RegisterValueChangedCallback(e =>
-            {
-                e.StopPropagation();
-                if (Dressing) preview.ExpressionFade = e.newValue;
-            });
             expressionPage.Add(expressionFade);
             Await(expressionPage, T("載入角色後會顯示。"));
             var titles = Add(expressionPage, "entry-titles");
@@ -75,6 +71,7 @@ namespace Studio.Validation
             RefreshLive();
             bool ready = Dressing && !preview.Loading && preview.WornCharacter != null && preview.Shapes != null;
             expressionPage.SetEnabled(ready);
+            RefreshEyes(ready);
             expressionHint.text = !playing ? PressPlay + T("。") : !Dressing ? NoScene :
                 preview.Loading ? T("正在載入模型…") : !ready ? T("請先到「衣櫃」選擇角色。") : UsualExpressionHint;
             if (!ready)
@@ -83,7 +80,7 @@ namespace Studio.Validation
                 // While a model loads, the cards of the last one stay.
                 if (Dressing) return;
                 expressionKeysOn.SetValueWithoutNotify(!Daily.expressionKeysOff);
-                expressionFade.SetValueWithoutNotify(AvatarPreview.FadeIn(Daily));
+                expressionFade.Show(AvatarPreview.FadeIn(Daily));
                 expressionCards.Clear();
                 expressionButtons.Clear();
                 expressionImages.Clear();
@@ -113,7 +110,7 @@ namespace Studio.Validation
             bool none = !preview.Expressions.Any(preview.IsOn);
             expressionNone?.EnableInClassList("live", none);
             expressionNoneName?.EnableInClassList("live", none);
-            expressionFade.SetValueWithoutNotify(preview.ExpressionFade);
+            expressionFade.Show(preview.ExpressionFade);
             RefreshExpressionKeys();
             RefreshRecognition();
             expressionHint.text += SaveProblem();
@@ -136,11 +133,11 @@ namespace Studio.Validation
                 .Where(s => preview.StateOf(s) == HotkeyState.Taken).Select(s => preview.HotkeyFor(s).ToString()).ToArray();
             expressionHint.text = hotkeyNotice is (HotkeySlot about, string problem) && about.OfExpressions ? problem :
                 reading is HotkeySlot slot && slot.OfExpressions ? T("請按下按鍵，或按 Esc 取消。") :
-                taken.Length > 0 ? F("{0} 已被其他程式使用，請改鍵。", string.Join(T("、"), taken)) : UsualExpressionHint;
+                taken.Length > 0 ? F("{0} 已被其他程式使用，請更換按鍵。", string.Join(T("、"), taken)) : UsualExpressionHint;
         }
 
-        static string ExpressionHint => T("點選可套用或取消，齒輪可調整，拖曳可排序。");
-        string UsualExpressionHint => preview.Expressions.Count > 0 ? ExpressionHint : T("請按「＋ 新表情」建立表情。\n想調整笑容等臉部動作的幅度，請展開「即時表情」。");
+        static string ExpressionHint => T("點選可套用或取消，按齒輪可調整與改名，拖曳可排序。");
+        string UsualExpressionHint => preview.Expressions.Count > 0 ? ExpressionHint : T("請按「＋ 新表情」建立表情。\n如需調整笑容等臉部動作的幅度，請展開「即時表情」。");
 
         static VisualElement Entry(VisualElement list, out VisualElement line)
         {
@@ -181,7 +178,7 @@ namespace Studio.Validation
             expressionNoneName = new Label(T("預設")) { pickingMode = PickingMode.Ignore };
             foreach (var style in new[] { "command", "caption" }) expressionNoneName.AddToClassList(style);
             first.Add(expressionNoneName);
-            syncNoneKey = BuildKey(Add(first, "key-row"), "expression-none", HotkeySlot.NoExpression, true);
+            syncNoneKey = BuildKey(Add(first, "key-row"), "expression-none", HotkeySlot.NoExpression);
             // Keeps the keys of all lines below each other.
             Add(first, "entry-rest").pickingMode = PickingMode.Ignore;
             var all = preview.Expressions;
@@ -193,7 +190,7 @@ namespace Studio.Validation
                 var caption = NameButton(line, "expression-name-" + i, expression.name, value => preview.Rename(expression, value));
                 foreach (var handle in new[] { card, caption })
                     Draggable(handle, slot, i, all.Count, to => preview.Move(expression, to));
-                var key = BuildKey(Add(line, "key-row"), "expression-" + i, expression, true);
+                var key = BuildKey(Add(line, "key-row"), "expression-" + i, expression);
                 FaceMark(line, "expression-face-" + i, expression, slot);
                 var gear = Gear(line, "expression-settings-" + i, T("調整表情"), () =>
                 {
@@ -217,7 +214,7 @@ namespace Studio.Validation
             });
             add.parent.AddToClassList("entry");
             add.AddToClassList("empty");
-            add.tooltip = T("用模型的形狀建立表情。");
+            add.tooltip = T("使用模型的形狀建立表情。");
             ShowExpressionPictures();
             PlaceExpression();
         }
@@ -234,7 +231,7 @@ namespace Studio.Validation
         void Unfold(Expression expression, VisualElement slot)
         {
             const float Seen = 240;
-            var page = pages[5];
+            var page = pages[ExpressionPage];
             float y = slot.worldBound.y;
             EventCallback<GeometryChangedEvent> moved = null;
             moved = e =>
@@ -263,6 +260,8 @@ namespace Studio.Validation
 
         void OpenExpression(Expression expression)
         {
+            // The settings of another one close.
+            if (editing != null) FinishLook();
             (editing, editingShapes, expressionSearch) = (expression, preview.Shapes, "");
             // Without any shape, choosing one comes first.
             findingExpression = expression.shapes.Count == 0;
@@ -274,6 +273,7 @@ namespace Studio.Validation
         {
             if (editing == null) return;
             editing = null;
+            FinishLook();
             RedrawExpression();
         }
 
@@ -283,6 +283,7 @@ namespace Studio.Validation
             if (Dressing && preview.RecordedFor != editing) preview.CancelRecording();
             faceState = null;
             expressionPanel.Clear();
+            (expressionShapes, expressionFound) = (null, null);
             (expressionLast, expressionPress, expressionHold) = (null, null, null);
             if (editing != null && Dressing) BuildExpression(Add(expressionPanel, "details"), editing);
             PlaceExpression();
@@ -303,20 +304,22 @@ namespace Studio.Validation
         {
             panel.name = "expression-panel";
             Text(panel, T("調整會立即生效，收合後仍會保留。"), "description").name = "expression-live";
+            expressionShapes = Add(panel, "settings");
             int missing = 0;
             foreach (var state in expression.shapes)
             {
                 var shape = preview.Shapes.Face.FirstOrDefault(s => s.Key == state.key);
                 if (shape == null) { missing++; continue; }
-                AddExpressionShape(panel, state, shape);
+                AddExpressionShape(state, shape);
             }
             if (missing > 0) Text(panel, F("模型缺少 {0} 個形狀，已略過。", missing), "description").name = "expression-missing";
             var actions = Add(panel, "expression-actions");
-            var find = ActionButton(actions, T("＋ 加入調整"), "expression-find", () =>
+            var find = ActionButton(actions, T("＋ 加入形狀"), "expression-find", () =>
             {
                 findingExpression = !findingExpression;
                 RedrawExpression();
             });
+            find.AddToClassList("find-shape");
             find.EnableInClassList("live", findingExpression);
             expressionLast = ActionButton(actions, T("恢復上次"), "expression-last", () =>
             {
@@ -325,14 +328,17 @@ namespace Studio.Validation
                 lastExpressions.Remove(expression);
                 RedrawExpression();
             });
-            expressionLast.tooltip = T("恢復到進入表情頁前的狀態。");
+            expressionLast.tooltip = T("恢復到進入「表情」頁之前的狀態。");
             expressionLast.SetEnabled(lastExpressions.ContainsKey(expression));
             if (findingExpression)
-                BuildShapeSearch(panel, "expression", () => expressionSearch, value => expressionSearch = value,
+                expressionFound = BuildShapeSearch(panel, "expression", () => expressionSearch, value => expressionSearch = value,
                     shape => expression.shapes.Exists(s => s.key == shape.Key) ? T("已加入") : null, shape =>
                     {
-                        ChangeExpression(x => x.shapes.Add(new ShapeState { key = shape.Key, value = shape.Max }));
-                        RedrawExpression();
+                        var state = new ShapeState { key = shape.Key, value = shape.Max };
+                        ChangeExpression(x => x.shapes.Add(state));
+                        // Only the new slider is added, so the list stays where it was.
+                        StayInPlace(expressionFound, pages[ExpressionPage]);
+                        AddExpressionShape(state, shape);
                     });
 
             var use = OptionRow(panel, T("使用方式"));
@@ -367,47 +373,22 @@ namespace Studio.Validation
 
         void Option(VisualElement parent, string id, string title, string tooltip, Func<Expression, bool> read, Action<Expression, bool> write)
         {
-            var toggle = new Toggle { name = "expression-" + id, text = title, tooltip = tooltip };
+            var toggle = TickBox(parent, title, "expression-" + id, on => ChangeExpression(x => write(x, on)), tooltip);
             toggle.AddToClassList("option");
             toggle.SetValueWithoutNotify(read(editing));
-            toggle.RegisterValueChangedCallback(e =>
-            {
-                e.StopPropagation();
-                ChangeExpression(x => write(x, e.newValue));
-            });
-            parent.Add(toggle);
         }
 
-        void AddExpressionShape(VisualElement panel, ShapeState state, BodyShape shape)
+        void AddExpressionShape(ShapeState state, BodyShape shape)
         {
-            var row = Add(panel, "face-row");
-            void Set(float value) => ChangeExpression(x => { if (x.shapes.Find(s => s.key == shape.Key) is ShapeState now) now.value = value; });
-            var slider = new Slider(shape.Name, 0, shape.Max) { name = "expression-shape-" + shape.Name, tooltip = shape.Name, showInputField = true };
-            slider.AddToClassList("shape");
-            slider.SetValueWithoutNotify(state.value);
-            slider.RegisterValueChangedCallback(e =>
-            {
-                e.StopPropagation();
-                Set(e.newValue);
-            });
-            row.Add(slider);
-            var remove = ActionButton(row, "×", "expression-drop-" + shape.Name, () =>
+            var row = Add(expressionShapes, "face-row");
+            ShapeSlider(row, "expression-shape-", shape, value =>
+                ChangeExpression(x => { if (x.shapes.Find(s => s.key == shape.Key) is ShapeState now) now.value = value; })).SetValueWithoutNotify(state.value);
+            Cross(row, "expression-drop-" + shape.Name, T("從表情移除。"), () =>
             {
                 ChangeExpression(x => x.shapes.RemoveAll(s => s.key == shape.Key));
-                RedrawExpression();
+                row.RemoveFromHierarchy();
+                expressionFound?.RefreshItems();
             });
-            remove.AddToClassList("remove");
-            remove.tooltip = T("從表情移除。");
-        }
-
-        // For settings that unfold.
-        static Button Gear(VisualElement parent, string id, string tooltip, Action callback)
-        {
-            var gear = ActionButton(parent, "", id, callback);
-            gear.AddToClassList("adjust");
-            gear.tooltip = tooltip;
-            gear.Add(new Image { image = EditorGUIUtility.IconContent("SettingsIcon").image, scaleMode = ScaleMode.ScaleToFit });
-            return gear;
         }
     }
 }

@@ -14,7 +14,6 @@ namespace Studio.Validation
         readonly bool[] openShapes = new bool[4];
         // How far each part shrinks. Few need it, so sliders take the place of the switches only when asked for.
         bool tuning;
-        const int DetailRow = 24;
         // Only one object shows its shapes, so the list stays short.
         string openDetails;
         Foldout detailFold;
@@ -47,8 +46,6 @@ namespace Studio.Validation
                 Display(button, fold?.value != false && shapes.Any(x => x.Value != x.Original));
         }
 
-        static void Display(VisualElement element, bool on) => element.style.display = on ? DisplayStyle.Flex : DisplayStyle.None;
-
         // Closed at first, since these are set once for each outfit and not touched while streaming.
         void BuildShapes()
         {
@@ -56,11 +53,11 @@ namespace Studio.Validation
             if (shrinks.Length > 0)
             {
                 var fold = ShapeFold(0, T("防穿模"), "shrink");
-                Explain(fold, T("縮起被衣服覆蓋的部位，避免穿模。"));
+                Explain(fold, T("縮小被衣服覆蓋的部位，避免穿模。"));
                 var list = Add(fold, "parts");
                 list.AddToClassList("single");
                 foreach (var shape in shrinks) AddSwitch(list, shape);
-                AddReset(fold, "shrink-reset", shrinks, fold);
+                AddReset(fold, "shrink-reset", shrinks);
                 Button tune = null;
                 void Tune(bool on)
                 {
@@ -69,7 +66,7 @@ namespace Studio.Validation
                     list.EnableInClassList("tuned", on);
                     SyncShapes();
                 }
-                tune = TuneButton(fold, "shrink-tune", T("調整每個部位的縮起程度。"), () => Tune(!tuning));
+                tune = TuneButton(fold, "shrink-tune", T("調整每個部位的縮小程度。"), () => Tune(!tuning));
                 Tune(tuning);
             }
             var sizes = preview.Shapes.Items.Where(x => x.Kind == ShapeKind.Figure).ToArray();
@@ -77,59 +74,34 @@ namespace Studio.Validation
             {
                 var fold = ShapeFold(1, T("身形"), "figure");
                 foreach (var shape in sizes) AddSlider(fold, shape);
-                AddReset(fold, "figure-reset", sizes, fold);
+                AddReset(fold, "figure-reset", sizes);
             }
             BuildFace();
             BuildDetails();
             BuildMaterials();
         }
 
-        // Beside the title and not in it, where a click would also close the group.
-        static VisualElement TitleActions(Foldout fold)
-        {
-            var actions = fold.hierarchy.Children().FirstOrDefault(e => e.ClassListContains("title-actions"));
-            if (actions != null) return actions;
-            actions = new VisualElement();
-            actions.AddToClassList("title-actions");
-            fold.hierarchy.Add(actions);
-            return actions;
-        }
-
-        static Button TuneButton(Foldout fold, string id, string tooltip, System.Action toggle)
-        {
-            var tune = new Button(toggle) { name = id, tooltip = tooltip };
-            tune.AddToClassList("command");
-            tune.AddToClassList("tune");
-            TitleActions(fold).Add(tune);
-            fold.RegisterValueChangedCallback(e => { if (e.target == fold) Display(tune, e.newValue); });
-            Display(tune, fold.value);
-            return tune;
-        }
-
         // Only what shrinks below clothes has switches, as there are many and most are all or nothing.
         void AddSwitch(VisualElement list, BodyShape shape)
         {
             var row = Add(list, "part-row");
-            var toggle = new Toggle { name = "shape-" + shape.Name, text = shape.Name, tooltip = shape.Name };
-            toggle.RegisterValueChangedCallback(e =>
+            var toggle = TickBox(row, shape.Name, "shape-" + shape.Name, used =>
             {
-                e.StopPropagation();
                 if (Dressing)
                 {
                     float on = shape.On;
-                    if (!e.newValue) shape.Used = shape.Value;
-                    preview.SetShape(shape, e.newValue ? on : 0);
+                    if (!used) shape.Used = shape.Value;
+                    preview.SetShape(shape, used ? on : 0);
                 }
                 RefreshShapes();
-            });
-            row.Add(toggle);
+            }, shape.Name);
             var slider = ShapeSlider(row, "tune-", shape, value =>
             {
                 shape.Used = 0;
                 preview.SetShape(shape, value);
                 toggle.SetValueWithoutNotify(shape.Value > 0);
             });
-            MarkOnHover(row, () => shape);
+            MarkOnHover(row, shape);
             shapeControls.Add((shape, toggle, slider));
         }
 
@@ -140,34 +112,24 @@ namespace Studio.Validation
                 if (ChangingFace(shape)) preview.SetShape(shape, value);
             });
             // On a face the lines would cover what is being adjusted.
-            if (shape.Kind != ShapeKind.Face) MarkOnHover(slider, () => shape);
+            if (shape.Kind != ShapeKind.Face) MarkOnHover(slider, shape);
             shapeControls.Add((shape, null, slider));
         }
 
-        Slider ShapeSlider(VisualElement parent, string prefix, BodyShape shape, System.Action<float> set)
-        {
-            var slider = new Slider(shape.Name, 0, shape.Max) { name = prefix + shape.Name, tooltip = shape.Name, showInputField = true };
-            slider.RegisterValueChangedCallback(e =>
-            {
-                e.StopPropagation();
-                if (Dressing) set(e.newValue);
-            });
-            slider.AddToClassList("shape");
-            parent.Add(slider);
-            return slider;
-        }
+        Slider ShapeSlider(VisualElement parent, string prefix, BodyShape shape, System.Action<float> set) =>
+            PlainSlider(parent, shape.Name, prefix + shape.Name, 0, shape.Max, value => { if (Dressing) set(value); }, shape.Name);
 
-        void AddReset(VisualElement host, string id, BodyShape[] shapes, Foldout fold = null)
+        void AddReset(VisualElement host, string id, BodyShape[] shapes)
         {
-            var reset = ActionButton(host, T("恢復初始"), id, () =>
+            // Only the groups ask. The other place is a single chosen object.
+            var reset = TitleButton(host, T("恢復初始值"), id, () =>
             {
-                if (Dressing) preview.ResetShapes(shapes);
+                if (host is Foldout group) AskRestore(group.text, () => preview.ResetShapes(shapes));
+                else if (Dressing) preview.ResetShapes(shapes);
                 OnInspectorUpdate();
             });
-            reset.AddToClassList("tune");
-            if (fold != null) TitleActions(fold).Insert(0, reset);
             Display(reset, false);
-            shapeResets.Add((reset, fold, shapes));
+            shapeResets.Add((reset, host as Foldout, shapes));
         }
 
         // Shapes of clothes, hair and other objects. One is chosen from a list with a search, like the shapes of the face.
@@ -175,45 +137,30 @@ namespace Studio.Validation
         {
             (detailFold, listedDetails, shownDetails) = (null, null, null);
             if (preview.Shapes.Details.Count == 0) return;
-            detailFold = ShapeFold(3, T("部件微調"), "details");
-            Explain(detailFold, T("調整衣服、頭髮與配件的形狀。只列出顯示中的部件。"));
-            var search = new TextField(T("搜尋")) { name = "details-search", tooltip = T("輸入部分名稱，例如 hair。") };
-            search.AddToClassList("face-search");
-            search.SetValueWithoutNotify(detailSearch);
+            detailFold = ShapeFold(3, T("物件微調"), "details");
+            Explain(detailFold, T("調整衣服、頭髮與道具的形狀。僅列出顯示中的物件。"));
+            var search = SearchField(detailFold, "details-search", T("輸入部分名稱，例如 hair。"), detailSearch);
             search.RegisterValueChangedCallback(e =>
             {
                 e.StopPropagation();
                 detailSearch = e.newValue;
                 if (Dressing) RefreshDetails();
             });
-            detailFold.Add(search);
             noDetails = Text(detailFold, T("未找到符合的名稱。"), "description");
-            detailList = new ListView(detailParts, DetailRow, NewRow, FillRow) { name = "details-list", selectionType = SelectionType.None };
-            detailList.AddToClassList("face-list");
-            detailFold.Add(detailList);
+            detailList = NameList(detailFold, "details-list", detailParts, Fill, part =>
+            {
+                if (!Dressing) return;
+                openDetails = openDetails == part.Key ? null : part.Key;
+                RefreshDetails();
+            }, part => { if (Dressing) preview.Marked = part; });
             detailBody = Add(detailFold, "settings");
             RefreshDetails();
 
-            VisualElement NewRow()
+            void Fill(Button row, ModelPart part)
             {
-                var button = new Button { tooltip = T("● 表示已調整。") };
-                button.AddToClassList("face-choice");
-                button.clicked += () =>
-                {
-                    if (!Dressing || !(button.userData is ModelPart part)) return;
-                    openDetails = openDetails == part.Key ? null : part.Key;
-                    RefreshDetails();
-                };
-                MarkOnHover(button, () => button.userData as ModelPart);
-                return button;
-            }
-
-            void FillRow(VisualElement row, int index)
-            {
-                var part = detailParts[index];
-                row.userData = part;
                 row.name = "details-pick-" + part.Key;
-                ((Button)row).text = PartLabel(part) + (Adjusted(part) ? " ●" : "");
+                row.text = PartLabel(part) + (Adjusted(part) ? " ●" : "");
+                row.tooltip = T("● 表示已調整。");
                 row.EnableInClassList("live", part.Key == openDetails);
             }
         }
@@ -224,9 +171,9 @@ namespace Studio.Validation
         void RefreshDetails()
         {
             if (detailFold == null) return;
-            var off = new HashSet<string>(preview.WornOutfit.garments.Where(g => g.off).Select(g => g.guid));
+            var off = new HashSet<string>(preview.WornOutfit.garments.Where(g => g.off).Select(g => g.Key));
             var own = preview.Shapes.Details.ToLookup(d => d.Part, d => d.Name);
-            var shown = shownParts.Items.Where(p => p.Shown && own.Contains(p.Key) && (p.Garment == null || !off.Contains(p.Garment.guid)))
+            var shown = shownParts.Items.Where(p => p.Shown && own.Contains(p.Key) && (p.Garment == null || !off.Contains(p.Garment.Key)))
                 .OrderBy(p => p.Garment != null ? -1 : (int)PartGroups.Of(p.Name, out _)).ToList();
             Display(detailFold, shown.Count > 0);
             // Also found by their clothes and by what can be changed on them.
@@ -244,10 +191,8 @@ namespace Studio.Validation
             var listed = string.Join("\n", detailParts.Select(p => p.Key + (Adjusted(p) ? "●" : ""))) + "\n>" + chosen?.Key;
             if (listed == listedDetails) return;
             listedDetails = listed;
-            Display(noDetails, detailParts.Count == 0);
-            Display(detailList, detailParts.Count > 0);
-            // As high as it needs to be, up to ten rows.
-            detailList.style.height = System.Math.Min(detailParts.Count, 10) * DetailRow + 2;
+            ShowFound(noDetails, detailList, detailParts.Count);
+            FitRows(detailList, detailParts.Count);
             detailList.RefreshItems();
         }
 
@@ -267,12 +212,9 @@ namespace Studio.Validation
             SyncShapes();
         }
 
-        // Only on the title, so the controls below keep their own.
-        static void Explain(Foldout fold, string text) => fold.Q<Toggle>().tooltip = text;
-
         Foldout ShapeFold(int index, string title, string id)
         {
-            var fold = Group(partPages[1], title, openShapes[index]);
+            var fold = Group(partSettings, title, openShapes[index]);
             fold.name = id;
             fold.RegisterValueChangedCallback(e => { if (e.target == fold) openShapes[index] = e.newValue; });
             return fold;

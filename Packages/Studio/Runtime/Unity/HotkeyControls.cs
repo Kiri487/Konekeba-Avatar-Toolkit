@@ -63,7 +63,7 @@ namespace Studio.Validation
 
         // What is registered: nothing for a key that is switched off.
         Hotkey LiveKey(HotkeySlot slot) =>
-            (slot.Action != null ? HotkeysEnabled : slot.OfBody ? StanceKeysEnabled : ExpressionKeysEnabled) ? HotkeyFor(slot) : default;
+            (slot.OfLive ? HotkeysEnabled : slot.OfBody ? StanceKeysEnabled : ExpressionKeysEnabled) ? HotkeyFor(slot) : default;
 
         IEnumerable<HotkeySlot> BodySlots => ((Stance[])Enum.GetValues(typeof(Stance))).Select(s => (HotkeySlot)s)
             .Concat(motions.entries.Select(e => (HotkeySlot)e));
@@ -81,7 +81,7 @@ namespace Studio.Validation
         }
 
         public Hotkey HotkeyFor(HotkeySlot slot) => HotkeyIn(daily, slot);
-        public static Hotkey HotkeyIn(DailySettings daily, HotkeySlot slot) => slot.Expression != null ? slot.Expression.key : slot.Motion != null ? slot.Motion.key :
+        public static Hotkey HotkeyIn(DailySettings daily, HotkeySlot slot) => slot.Shot != null ? slot.Shot.key : slot.Expression != null ? slot.Expression.key : slot.Motion != null ? slot.Motion.key :
             slot.Action is HotkeyAction action ? Hotkey.Restore(daily.hotkeys)[(int)action] :
             slot.Stance is Stance stance ? Hotkey.RestoreStances(daily.stanceKeys)[(int)stance] : daily.noExpression;
 
@@ -93,7 +93,7 @@ namespace Studio.Validation
 
         // Keys of an expression only meet those of the same character. The others are always there.
         IEnumerable<HotkeySlot> Meeting(HotkeySlot slot) => Enumerable.Range(0, Hotkey.Count).Select(i => (HotkeySlot)(HotkeyAction)i)
-            .Append(HotkeySlot.NoExpression).Concat(BodySlots)
+            .Append(HotkeySlot.NoExpression).Concat(BodySlots).Concat(MoreShots(daily).Select(s => (HotkeySlot)s))
             .Concat((slot.Expression != null ? Expressions : wardrobe.characters.SelectMany(c => c.expressions)).Select(e => (HotkeySlot)e))
             .Where(s => !s.Equals(slot));
 
@@ -102,7 +102,8 @@ namespace Studio.Validation
         {
             owner = slot;
             if (store == null || !key.Valid() || (slot.Expression != null && !Expressions.Contains(slot.Expression)) ||
-                (slot.Motion != null && !motions.entries.Contains(slot.Motion))) return false;
+                (slot.Motion != null && !motions.entries.Contains(slot.Motion)) ||
+                (slot.Shot != null && !MoreShots(daily).Contains(slot.Shot))) return false;
             if (key.key != 0)
                 foreach (var other in Meeting(slot))
                     if (HotkeyFor(other).Same(key)) { owner = other; return false; }
@@ -120,7 +121,8 @@ namespace Studio.Validation
                 ApplyHotkeys();
                 return true;
             }
-            if (slot.Action is HotkeyAction action)
+            if (slot.Shot != null) slot.Shot.key = key;
+            else if (slot.Action is HotkeyAction action)
             {
                 daily.hotkeys = (Hotkey[])Hotkey.Restore(daily.hotkeys).Clone();
                 daily.hotkeys[(int)action] = key;
@@ -147,6 +149,7 @@ namespace Studio.Validation
         {
             if (store == null) return;
             daily.hotkeys = UsualHotkeys();
+            foreach (var shot in MoreShots(daily)) shot.key = default;
             SaveHotkeys();
         }
 
@@ -155,8 +158,8 @@ namespace Studio.Validation
             BodySlots.Any(s => HotkeyFor(s).Same(k)) ||
             wardrobe.characters.Exists(c => c.expressions.Exists(e => e.key.Same(k))) ? default : k).ToArray();
 
-        public bool HotkeysChanged => store != null && UsualHotkeys().Where((k, i) =>
-            HotkeyFor((HotkeyAction)i).off != k.off || !HotkeyFor((HotkeyAction)i).Same(k)).Any();
+        public bool HotkeysChanged => store != null && (MoreShots(daily).Any(s => s.key.key != 0) || UsualHotkeys().Where((k, i) =>
+            HotkeyFor((HotkeyAction)i).off != k.off || !HotkeyFor((HotkeyAction)i).Same(k)).Any());
 
         void SaveHotkeys()
         {
@@ -180,6 +183,7 @@ namespace Studio.Validation
             hotkeySlots.Add(HotkeySlot.NoExpression);
             foreach (var expression in Expressions) hotkeySlots.Add(expression);
             hotkeySlots.AddRange(BodySlots);
+            foreach (var shot in MoreShots(daily)) hotkeySlots.Add(shot);
             var keys = hotkeySlots.Select(LiveKey).ToArray();
             if (!keys.Any(k => k.Active)) return;
             try { hotkeySource = OpenHotkeys(keys); }
@@ -206,7 +210,8 @@ namespace Studio.Validation
                 var slot = hotkeySlots[i];
                 if (source.Pressed(i) && model != null)
                 {
-                    if (slot.Action is HotkeyAction action) Run(action);
+                    if (slot.Shot != null) { if (Outputting) ShowShot(slot.Shot.id); }
+                    else if (slot.Action is HotkeyAction action) Run(action);
                     else if (slot.Stance is Stance stance) SetStance(stance);
                     else if (slot.Motion != null) Play(slot.Motion);
                     else if (slot.Expression == null) ClearExpressions();
@@ -249,11 +254,12 @@ namespace Studio.Validation
             }
         }
 
-        // Resumes only a camera that was started by hand and then paused. A hotkey never opens one by itself.
+        // Resumes only a camera that was started by hand, also when it was lost or did not come back.
+        // A hotkey never opens one by itself, and stopping forgets the device.
         void TogglePause()
         {
             if (TrackingFace.Camera.Active) TrackingFace.PauseCamera();
-            else if (TrackingFace.Paused) StartTracking(TrackingFace.PausedDevice, TrackingFace.Mode);
+            else StartTracking(TrackingFace.PausedDevice ?? TrackingFace.InputDevice, TrackingFace.Mode);
         }
     }
 }

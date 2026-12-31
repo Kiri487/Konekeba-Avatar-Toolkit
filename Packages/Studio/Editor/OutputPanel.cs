@@ -13,7 +13,10 @@ namespace Studio.Validation
     public sealed partial class StudioWindow
     {
         static readonly string[] ShotNames = { "全身", "半身", "特寫" };
-        readonly Button[] shots = new Button[ShotNames.Length];
+        readonly List<(int id, Button button)> shots = new List<(int, Button)>();
+        VisualElement shotRow, shotList;
+        // The numbers and names that are drawn.
+        string shotsShown;
         Button outputToggle, outputWindow, shotSave;
         Label outputHint;
         // Looked up now and then only.
@@ -35,27 +38,108 @@ namespace Studio.Validation
             row.name = "output-row";
             outputToggle = ActionButton(row, T("開始輸出"), "output-toggle", ToggleOutput);
             outputWindow = ActionButton(row, T("顯示輸出視窗"), "output-window", OpenOutputWindow);
-            outputWindow.tooltip = T("OBS：「遊戲擷取」選 KonekebaOutput，勾選「允許透明」。");
-            var framing = Add(page, "controls");
-            framing.name = "shots";
-            for (int i = 0; i < shots.Length; i++)
-            {
-                int index = i + 1;
-                shots[i] = ActionButton(framing, T(ShotNames[i]), "shot-" + index, () =>
-                {
-                    outputNotice = null;
-                    if (Current) preview.ShowShot(index);
-                    OnInspectorUpdate();
-                });
-                shots[i].tooltip = T("切換 OBS 畫面範圍，依模型保存。");
-            }
-            shotSave = ActionButton(framing, T("保存角度"), "shot-save", () =>
+            outputWindow.tooltip = T("OBS：「遊戲擷取」選 KonekebaOutput，勾選「允許透明」。\n視窗越大畫面越清楚，1080p 螢幕建議將視窗最大化。");
+            shotRow = Add(page, "controls");
+            shotRow.name = "shots";
+            // These two move to the next line together.
+            var end = Add(shotRow, "shot-end");
+            shotSave = ActionButton(end, T("保存角度"), "shot-save", () =>
             {
                 if (Current) outputNotice = preview.SaveShot() ? null : T("畫面範圍保存失敗，請檢查本機設定檔。");
                 OnInspectorUpdate();
             });
+            Gear(end, "shot-manage", T("新增、改名或移除畫面。"), ManageShots);
+            shotsShown = null;
+            RedrawShots();
             outputHint = Text(page, "", "description");
             outputHint.name = "output-hint";
+        }
+
+        IEnumerable<int> ShotIds => Enumerable.Range(1, AvatarPreview.ShotCount).Concat(AvatarPreview.MoreShots(Daily).Select(s => s.id));
+
+        string ShotName(int id)
+        {
+            var own = AvatarPreview.ShotName(Daily, id);
+            return own.Length > 0 || id < 1 || id > ShotNames.Length ? own : T(ShotNames[id - 1]);
+        }
+
+        string ShotsNow => string.Join("\n", ShotIds.Select(id => id + " " + ShotName(id)));
+
+        void RedrawShots()
+        {
+            var now = ShotsNow;
+            if (now == shotsShown) return;
+            shotsShown = now;
+            foreach (var (_, old) in shots) old.RemoveFromHierarchy();
+            shots.Clear();
+            foreach (int id in ShotIds)
+            {
+                var button = ActionButton(shotRow, ShotName(id), "shot-" + id, () =>
+                {
+                    outputNotice = null;
+                    if (Current) preview.ShowShot(id);
+                    OnInspectorUpdate();
+                });
+                button.tooltip = ShotName(id) + "\n" + T("切換 OBS 畫面範圍，依模型保存。");
+                button.PlaceBehind(shotSave.parent);
+                shots.Add((id, button));
+            }
+        }
+
+        // Names are shared by all models, the framings are not.
+        void ManageShots()
+        {
+            if (!Current) return;
+            var box = Popup(T("管理畫面"), true);
+            shotList = new ScrollView(ScrollViewMode.Vertical) { name = "shot-list" };
+            shotList.AddToClassList("question-body");
+            box.Add(shotList);
+            Text(box, T("新增時會使用目前的畫面角度。名稱由所有角色共用，角度依模型保存。"), "description");
+            var actions = Add(box, "question-actions");
+            Button add = null;
+            add = ActionButton(actions, T("＋ 新增畫面"), "shot-add", () =>
+            {
+                if (!Current) return;
+                var used = ShotIds.Select(ShotName).ToList();
+                int number = used.Count + 1;
+                while (used.Contains(F("畫面 {0}", number))) number++;
+                preview.AddShot(F("畫面 {0}", number));
+                OnInspectorUpdate();
+                ListShots();
+                shotList.Query<TextField>().Last()?.Focus();
+            });
+            ActionButton(actions, T("完成"), "shot-done", CloseQuestion).AddToClassList("live");
+            ListShots();
+
+            void ListShots()
+            {
+                shotList.Clear();
+                add.SetEnabled(AvatarPreview.MoreShots(Daily).Count < AvatarPreview.MaxMoreShots);
+                foreach (int id in ShotIds)
+                {
+                    var row = Add(shotList, "controls");
+                    var field = new TextField { name = "shot-name-" + id, maxLength = AvatarPreview.MaxShotName, isDelayed = true };
+                    field.AddToClassList("shot-name");
+                    field.SetValueWithoutNotify(ShotName(id));
+                    field.RegisterValueChangedCallback(e =>
+                    {
+                        e.StopPropagation();
+                        // The usual name itself is not an own one, so it still follows the language.
+                        if (Current) preview.RenameShot(id, id <= ShotNames.Length && e.newValue.Trim() == T(ShotNames[id - 1]) ? "" : e.newValue);
+                        field.SetValueWithoutNotify(ShotName(id));
+                        OnInspectorUpdate();
+                    });
+                    row.Add(field);
+                    var remove = Cross(row, "shot-remove-" + id, T("移除"), () =>
+                    {
+                        if (!Current) return;
+                        Ask(F("移除畫面「{0}」？\n按鍵與各模型的角度會一併刪除，無法復原。", ShotName(id)), T("移除"),
+                            () => { if (Current) preview.RemoveShot(id); }, back: ManageShots);
+                    });
+                    // Keeps its place, so that the names stay equally wide.
+                    remove.style.visibility = id > AvatarPreview.ShotCount ? Visibility.Visible : Visibility.Hidden;
+                }
+            }
         }
 
         void ToggleOutput()
@@ -265,18 +349,20 @@ namespace Studio.Validation
             outputWindow.SetEnabled(installed);
             int shot = preview ? preview.OutputShot : 0;
             bool changed = active && preview.ShotChanged;
-            for (int i = 0; i < shots.Length; i++)
+            RedrawShots();
+            foreach (var (id, button) in shots)
             {
-                shots[i].SetEnabled(active && Current);
-                shots[i].EnableInClassList("live", active && shot == i + 1);
+                button.SetEnabled(active && Current);
+                button.EnableInClassList("live", active && shot == id);
             }
+            rootVisualElement.Q("shot-manage")?.SetEnabled(Current);
             shotSave.SetEnabled(changed && Current && preview.CanSaveShot);
-            shotSave.tooltip = changed ? F("將目前角度存為「{0}」", T(ShotNames[shot - 1])) : "";
-            outputHint.text = outputNotice ?? (!installed ? T("未找到輸出視窗程式。") :
+            shotSave.tooltip = changed ? F("將目前角度存為「{0}」", ShotName(shot)) : "";
+            outputHint.text = outputNotice ?? (!installed ? T("未找到輸出視窗程式。請停止使用後，到「設定」按「檢查並修復程式」。") :
                 boundSession == null ? "" :
                 !AvatarOutput.Available ? T("專案未安裝 KlakSpout，無法輸出。") :
                 active ? OutputWindowOpen() ? hidden ? T("角色已隱藏，不影響收音。") : T("輸出中。OBS 請用「遊戲擷取」，勾選「允許透明」。\n") +
-                    (changed ? F("「{0}」已調整。可保存角度，或按「{0}」還原。", T(ShotNames[shot - 1])) : T("在輸出視窗用拖曳、滾輪可調整鏡頭。")) :
+                    (changed ? F("「{0}」已調整。可保存角度，或按「{0}」恢復。", ShotName(shot)) : T("在輸出視窗拖曳或滾動滾輪，可調整畫面。")) :
                     T("輸出視窗未開啟，OBS 無法接收。\n請按「顯示輸出視窗」。") :
                 T("尚未輸出。"));
         }

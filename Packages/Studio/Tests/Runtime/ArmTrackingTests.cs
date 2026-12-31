@@ -25,8 +25,7 @@ namespace Studio.Validation.Tests
             source.AddComponent<Animator>().avatar = avatar;
             model = PrefabAdapter.Create(source);
             setupSurface?.Invoke();
-            // Individual fixtures opt into the solver under test.
-            hands = new HumanoidHands(model.Animator) { UnifiedXY = false, UnifiedPalms = false };
+            hands = new HumanoidHands(model.Animator);
             hands.Bind(1.6f,model.Root);
             rig = new FaceRig(model, Vector3.forward);
             rig.Bind(new FaceProfile());
@@ -143,7 +142,7 @@ namespace Studio.Validation.Tests
                     Frame(1f/15);
                     Send(true,elbow+Vector3.right*noise,goal+Vector3.up*(move+noise));
                 }
-                hands.Track(pose,now+i%4/60d,torso,false,settings,1f/60,basicHands:true);
+                hands.Track(pose,now+i%4/60d,torso,false,settings,1f/60);
                 Lengths(arm);
             }
             for (int i=0;i<240;i++)

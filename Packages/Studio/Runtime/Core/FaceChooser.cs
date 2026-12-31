@@ -7,7 +7,7 @@ namespace Studio
     public sealed class FaceChooser
     {
         public const float Wait = .3f;
-        const float Smooth = .08f, Unsure = 1, Better = .1f, SpeechHold = .5f, JawMoves = .035f;
+        const float Smooth = .08f, Close = .001f, Unsure = 1, Better = .1f, SpeechHold = .5f, JawMoves = .035f;
 
         sealed class State
         {
@@ -78,7 +78,13 @@ namespace Studio
                 var seen = sample.Likeness(now, speaking);
                 state.Unsure = seen == null ? state.Unsure + dt : 0;
                 // Talking hides the mouth. What was there may stay for a moment, but nothing new begins.
-                if (seen != null || state.Unsure > Unsure) state.Likeness += ((seen ?? 0) - state.Likeness) * Ease(dt, Smooth);
+                if (seen != null || state.Unsure > Unsure)
+                {
+                    float target = seen ?? 0;
+                    state.Likeness += (target - state.Likeness) * Ease(dt, Smooth);
+                    // Smoothing alone never quite gets there, and then a level of 100 % could not be reached.
+                    if (Math.Abs(target - state.Likeness) < Close) state.Likeness = target;
+                }
                 if (state.Likeness < sample.Leave) state.Ready = true;
                 float above = state.Likeness - sample.Enter;
                 if (seen == null || sample.off || !state.Ready || above < 0 || (best != null && above <= lead)) continue;

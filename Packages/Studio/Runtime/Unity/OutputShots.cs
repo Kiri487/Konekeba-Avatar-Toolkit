@@ -1,26 +1,97 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using UnityEngine;
 
 namespace Studio.Validation
 {
-    // Three framings for OBS, kept per model. The first is always the whole body until it is changed.
+    // A framing added to the usual three. Its name and key are shared by all models.
+    [Serializable]
+    public sealed class ShotSlot
+    {
+        // Never used again after it is removed, so that no model shows an old framing under a new name.
+        public int id;
+        public string name = "";
+        public Hotkey key;
+        // Where it was added. Models without their own framing start from it.
+        public OutputView view = OutputView.Default;
+    }
+
+    // Framings for OBS, kept per model. The first is always the whole body until it is changed.
     public partial class AvatarPreview
     {
-        public const int ShotCount = 3;
-        OutputView[] shots;
+        // The usual ones have the numbers 1 to 3. Added ones follow.
+        public const int ShotCount = 3, MaxMoreShots = 5, MaxShotName = 20;
+        // Only what was saved, by number.
+        Dictionary<int, OutputView> shots;
         string shotModel;
         bool pushView;
 
-        // 1 to 3, or 0 before any was chosen.
+        // Zero before any was chosen.
         public int OutputShot => daily.shot;
         public bool ShotChanged => shots != null && daily.shot > 0 && !outputView.Equals(Shot(daily.shot));
         public bool CanSaveShot => ShotChanged && !string.IsNullOrEmpty(model?.Identity);
 
         OutputView Shot(int index)
         {
-            var saved = shots[index - 1];
-            return saved.zoom > 0 ? saved : DefaultShot(index);
+            if (shots.TryGetValue(index, out var saved)) return saved;
+            return MoreShot(index)?.view ?? DefaultShot(index);
+        }
+
+        public static IReadOnlyList<ShotSlot> MoreShots(DailySettings daily) => daily.moreShots ?? Array.Empty<ShotSlot>();
+        ShotSlot MoreShot(int index) => MoreShots(daily).FirstOrDefault(s => s.id == index);
+        bool HasShot(int index) => index >= 1 && index <= ShotCount || MoreShot(index) != null;
+
+        // Empty for one of the usual three that still has its usual name.
+        public static string ShotName(DailySettings daily, int index) => index >= 1 && index <= ShotCount ?
+            daily.shotNames?.Length == ShotCount ? daily.shotNames[index - 1] ?? "" : "" :
+            MoreShots(daily).FirstOrDefault(s => s.id == index)?.name ?? "";
+
+        static string ShotText(string name)
+        {
+            name = (name ?? "").Trim();
+            return name.Length > MaxShotName ? name.Substring(0, MaxShotName).Trim() : name;
+        }
+
+        // Starts with what the output shows now.
+        public bool AddShot(string name)
+        {
+            name = ShotText(name);
+            if (store == null || shots == null || name.Length == 0 || MoreShots(daily).Count >= MaxMoreShots) return false;
+            int id = daily.lastShot = Math.Max(daily.lastShot, ShotCount) + 1;
+            daily.moreShots = MoreShots(daily).Append(new ShotSlot { id = id, name = name, view = outputView.Valid() ? outputView : OutputView.Default }).ToArray();
+            daily.shot = id;
+            PreferencesNotSaved = !store.SaveDaily(daily);
+            return true;
+        }
+
+        // Without a name, the usual three get back their own.
+        public bool RenameShot(int index, string name)
+        {
+            name = ShotText(name);
+            if (store == null || !HasShot(index)) return false;
+            if (MoreShot(index) is ShotSlot slot)
+            {
+                if (name.Length == 0) return false;
+                slot.name = name;
+            }
+            else
+            {
+                daily.shotNames = Enumerable.Range(1, ShotCount).Select(i => i == index ? name : ShotName(daily, i)).ToArray();
+            }
+            PreferencesNotSaved = !store.SaveDaily(daily);
+            return true;
+        }
+
+        public bool RemoveShot(int index)
+        {
+            if (store == null || MoreShot(index) == null) return false;
+            daily.moreShots = MoreShots(daily).Where(s => s.id != index).ToArray();
+            // The picture stays until another one is chosen.
+            if (daily.shot == index) daily.shot = 0;
+            SaveHotkeys();
+            return true;
         }
 
         OutputView DefaultShot(int index)
@@ -40,7 +111,7 @@ namespace Studio.Validation
 
         public void ShowShot(int index)
         {
-            if (shots == null || index < 1 || index > ShotCount) return;
+            if (shots == null || !HasShot(index)) return;
             outputView = Shot(index);
             pushView = true;
             if (daily.shot == index) return;
@@ -51,8 +122,8 @@ namespace Studio.Validation
         public bool SaveShot()
         {
             if (!CanSaveShot) return false;
-            var next = (OutputView[])shots.Clone();
-            next[daily.shot - 1] = outputView;
+            var next = shots.Where(s => HasShot(s.Key)).ToDictionary(s => s.Key, s => s.Value);
+            next[daily.shot] = outputView;
             if (!store.SaveShots(model.Identity, next)) return false;
             shots = next;
             return true;
@@ -65,9 +136,9 @@ namespace Studio.Validation
             bool first = shots == null, switched = !first && shotModel != id;
             var saved = store?.LoadShots(id);
             // A new model of the same character starts with the framings set so far.
-            if (saved == null && sameCharacter && shots != null && Array.Exists(shots, v => v.zoom > 0))
+            if (saved == null && sameCharacter && shots?.Count > 0)
                 store.SaveShots(id, saved = shots);
-            shots = saved ?? new OutputView[ShotCount];
+            shots = saved ?? new Dictionary<int, OutputView>();
             shotModel = id;
             if (switched && daily.shot > 0) ShowShot(daily.shot);
             else if (first && daily.shot > 0) outputView = Shot(daily.shot);
@@ -81,40 +152,63 @@ namespace Studio.Validation
         {
             public int version;
             public string identity;
+            // The usual three. One that was never saved has zoom 0.
             public OutputView[] views;
+            public MoreView[] more;
+        }
+
+        [Serializable]
+        struct MoreView
+        {
+            public int id;
+            public OutputView view;
         }
 
         static string ShotsId(string model) => "shots-" + model;
 
-        static bool ValidShots(OutputView[] views) => views?.Length == AvatarPreview.ShotCount &&
-            Array.TrueForAll(views, v => v.zoom == 0 || v.Valid());
+        static bool ValidShots(ModelShots record) => record.views?.Length == AvatarPreview.ShotCount &&
+            Array.TrueForAll(record.views, v => v.zoom == 0 || v.Valid()) &&
+            (record.more == null || Array.TrueForAll(record.more, m => m.id > AvatarPreview.ShotCount && m.view.Valid()));
 
         static ModelShots ReadShots(string file, string id)
         {
             if (new FileInfo(file).Length > 4096) throw new InvalidDataException();
             var record = JsonUtility.FromJson<ModelShots>(File.ReadAllText(file));
             if (record?.version > 1) throw new NewerVersionException();
-            if (record?.version != 1 || record.identity != id || !ValidShots(record.views)) throw new InvalidDataException();
+            if (record?.version != 1 || record.identity != id || !ValidShots(record)) throw new InvalidDataException();
             return record;
         }
 
-        // Entries that were never saved have zoom 0.
-        public OutputView[] LoadShots(string model)
+        // By number, without those that were never saved.
+        public Dictionary<int, OutputView> LoadShots(string model)
         {
             if (string.IsNullOrEmpty(model)) return null;
             var id = ShotsId(model);
-            try { return ReadWithBackup(FileFor(id), id, ReadShots, out _).views; }
+            try
+            {
+                var record = ReadWithBackup(FileFor(id), id, ReadShots, out _);
+                var views = new Dictionary<int, OutputView>();
+                for (int i = 0; i < record.views.Length; i++)
+                    if (record.views[i].zoom > 0) views[i + 1] = record.views[i];
+                foreach (var more in record.more ?? Array.Empty<MoreView>()) views[more.id] = more.view;
+                return views;
+            }
             catch (Exception) { return null; }
         }
 
-        public bool SaveShots(string model, OutputView[] views)
+        public bool SaveShots(string model, IReadOnlyDictionary<int, OutputView> views)
         {
-            if (string.IsNullOrEmpty(model) || !ValidShots(views)) return false;
+            if (string.IsNullOrEmpty(model) || views == null) return false;
             var id = ShotsId(model);
+            var record = new ModelShots { version = 1, identity = id, views = new OutputView[AvatarPreview.ShotCount],
+                more = views.Where(v => v.Key < 1 || v.Key > AvatarPreview.ShotCount).Select(v => new MoreView { id = v.Key, view = v.Value }).ToArray() };
+            for (int i = 0; i < record.views.Length; i++)
+                if (views.TryGetValue(i + 1, out var view)) record.views[i] = view;
+            if (!ValidShots(record)) return false;
             try
             {
                 WriteValidated(FileFor(id), id,
-                    JsonUtility.ToJson(new ModelShots { version = 1, identity = id, views = views }), ReadShots);
+                    JsonUtility.ToJson(record), ReadShots);
                 return true;
             }
             catch (Exception) { return false; }

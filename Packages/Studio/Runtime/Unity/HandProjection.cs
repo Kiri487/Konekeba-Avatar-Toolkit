@@ -4,14 +4,12 @@ namespace Studio.Validation
 {
     public sealed partial class HumanoidHands
     {
-        // Per-arm observations. Retain image offsets during a brief dropout,
-        // but read the articulated model again on every solver step.
+        // One arm's hand as the image shows it.
         internal sealed partial class HandProjection
         {
             const int Center = HandSample.Count;
             readonly Vector2[] offsets = new Vector2[Center+4];
-            readonly float[] weights = new float[Center+4];
-            float span, imageScale;
+            float span;
             public Vector3 Normal { get; private set; }
 
             static float Confidence(BodyPoint p)
@@ -21,13 +19,39 @@ namespace Studio.Validation
                 return Score(p.Visibility)*Score(p.Presence);
             }
 
-            public bool Read(HandSample sample, bool left, bool mirror, float aspect, out Vector2 point,
-                bool geometryOnly = false)
+            // Weak perspective fit in image-width units. Both projections are wrist-relative,
+            // so the two independent Hand.World origins never enter the wrist separation.
+            static bool Fit(HandSample hand, float aspect, out float projection, out float pad)
+            {
+                var w = hand.World[0];
+                var p = hand.Image[0];
+                float xx = 0, xy = 0, yy = 0;
+                for (int i = 1; i < HandSample.Count; ++i)
+                {
+                    var joint = hand.World[i];
+                    var pixel = hand.Image[i];
+                    var x = new Vector2(joint.X-w.X, joint.Y-w.Y);
+                    var y = new Vector2(pixel.X-p.X, (pixel.Y-p.Y)/aspect);
+                    // Finger articulation should have less leverage than the palm.
+                    float weight = (i-1)%4 == 0 ? 1 : .15f;
+                    xx += weight*x.sqrMagnitude;
+                    xy += weight*Vector2.Dot(x,y);
+                    yy += weight*y.sqrMagnitude;
+                }
+                var a = hand.World[5];
+                var b = hand.World[17];
+                pad = new Vector3((a.X+b.X)*.5f-w.X, (a.Y+b.Y)*.5f-w.Y, (a.Z+b.Z)*.5f-w.Z).magnitude*.84f;
+                projection = xx > 1e-6f ? xy/xx : 0;
+                return pad > .015f && pad < .17f && projection*pad > .008f && projection*pad < .5f &&
+                    xy*xy > .75f*xx*yy;
+            }
+
+            public bool Read(HandSample sample, bool left, bool mirror, float aspect, out Vector2 point)
             {
                 point = default;
                 var image = sample.Image;
                 if (Confidence(image[0])*Confidence(image[5])*Confidence(image[17]) < .1f ||
-                    !WristSpacing.Fit(sample,aspect,out var scale,out var pad)) return false;
+                    !Fit(sample,aspect,out var scale,out var pad)) return false;
 
                 Vector3 Joint(int i)
                 {
@@ -42,7 +66,6 @@ namespace Studio.Validation
                 var across = Vector3.ProjectOnPlane(radial,forward).normalized;
                 float breadth = radial.magnitude*scale;
                 span = scale*pad;
-                imageScale = scale;
                 if (breadth < .18f*span || breadth > 1.8f*span) return false;
 
                 // Match the neutral mesh seeds. Z only determines orientation,
@@ -52,34 +75,7 @@ namespace Studio.Validation
                 offsets[Center+1] = -offsets[Center];
                 offsets[Center+2] = (Vector2)across*(breadth*.65f);
                 offsets[Center+3] = -offsets[Center+2];
-                if (geometryOnly) return true;
-                weights[Center] = 4f-3f*normal.z;
-                weights[Center+1] = 4f+3f*normal.z;
-                weights[Center+2] = weights[Center+3] = 1f;
-                offsets[0] = Image(0)-point;
-                weights[0] = .25f*Confidence(image[0]);
-                for (int i=1;i<Center;i++)
-                {
-                    offsets[i] = Image(i)-point;
-                    bool tip = i%4 == 0;
-                    float extension = Vector3.Distance(Joint(i),Joint(0))*scale/span;
-                    float leverage = tip ? Mathf.Lerp(.08f,1.5f,Mathf.InverseLerp(1,2,extension)) : .12f;
-                    weights[i] = offsets[i].magnitude < 3*span ? Confidence(image[i])*leverage : 0;
-                }
                 return true;
-            }
-
-            public void Weight(Vector2 center, float units)
-            {
-                // Prefer features near the observed region, without moving
-                // their targets towards it. Preserve signed gaps on both axes.
-                float radius = span*units;
-                for (int i=0;i<offsets.Length;i++)
-                {
-                    offsets[i] *= units;
-                    float d = (offsets[i]+center).sqrMagnitude/(radius*radius);
-                    weights[i] /= (1+d)*(1+d);
-                }
             }
 
             bool TryModel(SurfaceLandmarks map, Arm arm, bool left, int i, ref float weight, out Vector3 model)
@@ -97,34 +93,6 @@ namespace Studio.Validation
                     weight *= .5f;
                 }
                 return arm.Fingers.TryPoint(i,out model);
-            }
-
-            public Vector3 Wrist(HumanoidHands rig, Arm arm, bool left, ProjectionRegion region, Vector2 center)
-            {
-                var wrist = arm.Hand.position;
-                // A stylised hand or a limited wrist cannot match every target.
-                // Downweight incompatible translations relative to the palm.
-                rig.Surface.TrySurface(left,SurfaceLandmarks.HandSurface.Center,out var anchor);
-                var origin = rig.ProjectPoint(region,center+offsets[Center])-(anchor-wrist);
-                if (rig.Surface.TrySurface(left,SurfaceLandmarks.HandSurface.Back,out var back))
-                {
-                    var opposite = rig.ProjectPoint(region,center+offsets[Center+1])-(back-wrist);
-                    origin = Vector3.Lerp(origin,opposite,Mathf.InverseLerp(-.5f,.5f,Normal.z));
-                }
-                float tolerance = .25f*arm.PadSize;
-                var sum = Vector3.zero;
-                float total = 0;
-                for (int i=0;i<weights.Length;i++)
-                {
-                    float weight = weights[i];
-                    if (weight <= 0 || !TryModel(rig.Surface,arm,left,i,ref weight,out var model)) continue;
-                    var target = rig.ProjectPoint(region,center+offsets[i])-(model-wrist);
-                    var residual = Vector3.ProjectOnPlane(target-origin,rig.front);
-                    weight /= 1+residual.sqrMagnitude/(tolerance*tolerance);
-                    sum += target*weight;
-                    total += weight;
-                }
-                return total > 0 ? sum/total : wrist;
             }
         }
     }

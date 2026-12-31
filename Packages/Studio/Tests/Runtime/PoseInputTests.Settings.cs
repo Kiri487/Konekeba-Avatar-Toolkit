@@ -91,7 +91,7 @@ namespace Studio.Validation.Tests
                 var fade = root.Q<Slider>("arm-fade");
                 Assert.False(Shown("reset-Arms"));
                 fade.value = 550;
-                root.Q<Slider>("cheek-spread").value = 1.2f;
+                root.Q<Slider>("cheek-spread").value = 120;
                 Assert.AreEqual(.55f, session.Motion.Profile.arms.fade);
                 Assert.True(session.ModelChanged);
                 double deadline = Time.realtimeSinceStartupAsDouble + 4;
@@ -107,6 +107,14 @@ namespace Studio.Validation.Tests
                 while (!Shown("reset-Arms") && Time.realtimeSinceStartupAsDouble < deadline) yield return null;
                 Assert.True(Shown("reset-Arms") && Shown("reset-Surface"));
                 Assert.False(Shown("reset-HeadAndGaze"));
+                // In percent there, as a factor in the file.
+                var turn = root.Q<Slider>("Yaw-gain");
+                float usual = turn.value, gain = session.Motion.Profile.rules[(int)FaceChannel.Yaw].gain;
+                Assert.AreEqual(gain * 100, usual, .01f);
+                turn.value = 150;
+                Assert.AreEqual(1.5f, session.Motion.Profile.rules[(int)FaceChannel.Yaw].gain, .0001f);
+                turn.value = usual;
+                Assert.AreEqual(gain, session.Motion.Profile.rules[(int)FaceChannel.Yaw].gain, .0001f);
                 Click("reset-Arms");
                 Click("question-yes");
                 Assert.AreEqual(.65f, session.Motion.Profile.arms.fade);
@@ -134,6 +142,12 @@ namespace Studio.Validation.Tests
                 session.ResetChannels(FaceChannel.EyeBlinkLeft);
                 Assert.AreEqual("", rules[(int)FaceChannel.EyeBlinkLeft].key);
                 Assert.AreSame(calibration, session.Motion.Calibration);
+                // A section and single channels in one go. Channels that are not named stay.
+                session.Remap((FaceChannel.EyeBlinkLeft, FaceMap.Disabled), (FaceChannel.EyeBlinkRight, FaceMap.Disabled));
+                session.Motion.Profile.wideIris = false;
+                session.ResetSection(ModelSection.Response, FaceChannel.EyeBlinkLeft);
+                Assert.AreEqual((true, "", FaceMap.Disabled), (session.Motion.Profile.wideIris, rules[(int)FaceChannel.EyeBlinkLeft].key, rules[(int)FaceChannel.EyeBlinkRight].key));
+                session.ResetChannels(FaceChannel.EyeBlinkRight);
 
                 // Camera format is shared by all models and remembered.
                 Assert.AreEqual(0, session.Resolution);

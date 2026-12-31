@@ -58,36 +58,29 @@ namespace Studio.Validation
                 }
                 CopyNode(asset.transform, root.transform);
                 Transform Map(Transform t) => t ? nodes[t] : null;
-                int ignored = CopyRenderers(nodes);
+                CopyRenderers(nodes);
 
                 var animator = Map(source.transform).gameObject.AddComponent<Animator>();
                 animator.avatar = source.avatar;
                 var shapes = ExpressionBinding.Scan(Map(asset.transform));
                 var eyes = ExpressionBinding.Map(shapes, mapping);
-                var note = "";
                 var controller = source.runtimeAnimatorController;
-                if (controller && source.enabled)
+                if (controller && source.enabled && canPlay != null && canPlay(controller, eyes))
                 {
-                    if (canPlay != null && canPlay(controller, eyes))
-                    {
-                        animator.runtimeAnimatorController = controller;
-                        animator.updateMode = source.updateMode;
-                        animator.cullingMode = source.cullingMode;
-                    }
-                    else note = "Controller isolated. ";
+                    animator.runtimeAnimatorController = controller;
+                    animator.updateMode = source.updateMode;
+                    animator.cullingMode = source.cullingMode;
                 }
-                if (ignored > 0) note += $"Skipped components: {ignored}";
                 root.SetActive(true);
-                return new AvatarBinding(root, animator, eyes, () => Object.Destroy(root), note,
+                return new AvatarBinding(root, animator, eyes, () => Object.Destroy(root),
                     string.IsNullOrEmpty(guid) ? null : "prefab-" + guid, loadHair?.Invoke(asset, nodes, animator));
             }
             catch { root.SetActive(false); Object.Destroy(root); throw; }
         }
 
-        // Returns how many other components were left out.
-        internal static int CopyRenderers(Dictionary<Transform, Transform> nodes, Action<Renderer, Renderer> copied = null)
+        // Other components are left out.
+        internal static void CopyRenderers(Dictionary<Transform, Transform> nodes, Action<Renderer, Renderer> copied = null)
         {
-            int ignored = 0;
             Transform Map(Transform t) => t ? nodes[t] : null;
             foreach (var item in nodes)
             {
@@ -116,7 +109,7 @@ namespace Studio.Validation
                         copy = skin;
                     }
                     else if (c is MeshRenderer) copy = dest.AddComponent<MeshRenderer>();
-                    else { ignored++; continue; }
+                    else continue;
                     var renderer = (Renderer)c;
                     copy.sharedMaterials = renderer.sharedMaterials;
                     copy.enabled = renderer.enabled;
@@ -130,7 +123,6 @@ namespace Studio.Validation
                     copied?.Invoke(renderer, copy);
                 }
             }
-            return ignored;
         }
     }
 }

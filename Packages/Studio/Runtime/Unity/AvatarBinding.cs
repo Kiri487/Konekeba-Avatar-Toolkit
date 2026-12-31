@@ -14,7 +14,6 @@ namespace Studio.Validation
         GameObject Root { get; }
         Animator Animator { get; }
         ExpressionBinding Eyes { get; }
-        string Notice { get; }
         string Identity { get; }
     }
 
@@ -28,18 +27,16 @@ namespace Studio.Validation
         public GameObject Root { get; }
         public Animator Animator { get; }
         public ExpressionBinding Eyes { get; }
-        public string Notice { get; }
         public string Identity { get; }
 
         public AvatarBinding(GameObject root, Animator animator, ExpressionBinding eyes, Action release,
-            string notice = "", string identity = null, HairMotion hair = null,
+            string identity = null, HairMotion hair = null,
             System.Collections.Generic.IReadOnlyList<Expression> presets = null)
         {
             Root = root;
             Animator = animator;
             Eyes = eyes;
             this.release = release;
-            Notice = notice;
             Identity = identity;
             Hair = hair;
             Presets = presets;

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEngine;
@@ -25,6 +26,42 @@ namespace Studio.Validation
         public static byte[] Face(Renderer[] renderers, Bounds bounds, FaceView view, Vector3 front) =>
             renderers.Length == 0 ? null : Isolate(renderers, bounds, front, camera =>
                 Take(camera, 192, 192, view.Place(camera.transform, bounds.extents.magnitude + 2)));
+
+        // Something by itself, as it was made, straight from its front.
+        public static byte[] Thing(GameObject asset)
+        {
+            var host = new GameObject("Prop picture");
+            try
+            {
+                var nodes = new Dictionary<Transform, Transform>();
+                Transform Copy(Transform source, Transform parent)
+                {
+                    var node = new GameObject(source.name).transform;
+                    node.gameObject.SetActive(source == asset.transform || source.gameObject.activeSelf);
+                    node.SetParent(parent, false);
+                    node.localPosition = source.localPosition;
+                    node.localRotation = source.localRotation;
+                    node.localScale = source.localScale;
+                    nodes.Add(source, node);
+                    foreach (Transform child in source) Copy(child, node);
+                    return node;
+                }
+                Copy(asset.transform, host.transform);
+                PrefabAdapter.CopyRenderers(nodes);
+                var drawn = host.GetComponentsInChildren<Renderer>().Where(r => r.enabled).ToArray();
+                if (drawn.Length == 0) return null;
+                var bounds = drawn[0].bounds;
+                foreach (var renderer in drawn) bounds.Encapsulate(renderer.bounds);
+                return Isolate(drawn, bounds, Vector3.forward, camera =>
+                    Take(camera, 192, 192, Mathf.Max(bounds.extents.x, bounds.extents.y, .001f) * 1.1f));
+            }
+            finally
+            {
+                // Gone at the end of the frame, and out of the stream until then.
+                host.SetActive(false);
+                Object.Destroy(host);
+            }
+        }
 
         // Where the head is. The face says it best, since hair, hats and ears differ too much.
         public static Bounds HeadArea(Animator animator, Vector3 eyes, float height)

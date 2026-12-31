@@ -91,7 +91,7 @@ namespace Studio.Validation
                 part.Shown = changed ? shown : part.ShownAtFirst;
                 for (int i = 0; i < part.Count; i++)
                     visible.Add((part.Renderers[i], (changed ? shown : part.Original[i]) &&
-                        !(part.Garment != null && hidden.Contains(part.Garment.guid))));
+                        !(part.Garment != null && hidden.Contains(part.Garment.Key))));
             }
             // Opening a parent would also reveal its other children, so each renderer is then set by itself.
             foreach (var (renderer, shown) in visible)
@@ -122,8 +122,6 @@ namespace Studio.Validation
     public partial class AvatarPreview
     {
         PartMarker marker;
-        double pictureDue;
-        Bounds headArea;
 
         // The parts of the outfit that is worn. Null for models outside the wardrobe.
         public ModelParts Parts { get; private set; }
@@ -161,7 +159,7 @@ namespace Studio.Validation
             shapes = from.shapes.Select(s => new ShapeState { key = s.key, value = s.value }).ToList(),
             materials = MaterialChange.Copy(from.materials), ownMaterials = from.ownMaterials.ToList(),
             physics = from.physics?.Copy(), ownFace = from.ownFace, face = CopyFace(from.face),
-            garments = from.garments.Select(g => new Garment { guid = g.guid, name = g.name, off = g.off }).ToList()
+            garments = from.garments.Select(g => g.Copy()).ToList()
         };
 
         // A second set of parts on the same model, beside the first. What is worn stays.
@@ -178,7 +176,7 @@ namespace Studio.Validation
         void CopyPictures(Outfit from, Outfit to)
         {
             // The last change may not be in the picture yet.
-            if (from == worn.Outfit) TakePicture(true);
+            if (from == worn.Outfit) TakePicture();
             var picture = store.LoadPicture(from.id);
             if (picture != null) store.SavePicture(to.id, picture);
             var face = store.LoadPicture(FaceStore.FaceOf(from));
@@ -188,38 +186,17 @@ namespace Studio.Validation
         // Same model and character: tracking, voice and output continue untouched.
         void ChangeParts(Character character, Outfit outfit)
         {
-            TakePicture(true);
+            TakePicture();
             // Two materials cannot be mixed on one object, so the last picture fades out instead.
             bool recolored = fadeOutfits && Materials.Items.Any(s => !ModelMaterials.SameLook(s, worn.Character, worn.Outfit, character, outfit));
             if (recolored) KeepPicture();
             ApplyParts(outfit);
             if (recolored) fade.BeginStills(() => true);
             LoadFailed = false;
+            // What all outfits share may have changed since it was last worn.
             PictureLater();
+            FinishLook();
             CommitOutfit(new Choice { Character = character, Outfit = outfit });
-        }
-
-        void PictureLater()
-        {
-            pictureDue = Time.unscaledTimeAsDouble + .5;
-            RestingPictureLater();
-        }
-
-        // Waits for the last click, and for a neutral model.
-        void TakePicture(bool now = false)
-        {
-            if (pictureDue == 0 || worn.Outfit == null || Parts == null || TrackingFace.Active || Hands?.Manual == true || mixer.Active ||
-                (!now && Time.unscaledTimeAsDouble < pictureDue)) return;
-            pictureDue = 0;
-            try
-            {
-                var picture = PreviewCheck.Picture(Parts.Visible, Follow(bounds), front);
-                if (picture == null) return;
-                store.SavePicture(worn.Outfit.id, picture);
-                store.SavePicture(FaceStore.FaceOf(worn.Outfit), PreviewCheck.Portrait(Parts.Visible, Follow(bounds), Follow(headArea), front));
-                PictureVersion++;
-            }
-            catch (InvalidDataException) { }
         }
 
         void MarkPart()
@@ -237,15 +214,13 @@ namespace Studio.Validation
             SaveShapes(true);
             (heldOn, heldFor) = (mixer.On, worn.Outfit);
             mixer.Forget();
-            unpictured.Clear();
-            (faceView, RestingPicture, restingDue) = (null, null, false);
+            ForgetPictures();
             Parts = null;
             Shapes = null;
             Materials?.Dispose();
             Materials = null;
             faceMap = null;
             Marked = null;
-            pictureDue = 0;
             marker?.Dispose();
             marker = null;
             fade?.Stop();

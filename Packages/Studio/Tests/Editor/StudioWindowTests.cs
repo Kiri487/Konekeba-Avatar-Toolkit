@@ -304,6 +304,34 @@ namespace Studio.Tests
         }
 
         [Test]
+        public void AWardrobeWithManyPropsIsStillSaved()
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "StudioWardrobe-" + System.Guid.NewGuid().ToString("N"));
+            string Id() => System.Guid.NewGuid().ToString("N");
+            try
+            {
+                var character = new Character { id = Id(), name = "Many" };
+                for (int i = 0; i < 40; i++)
+                {
+                    var outfit = new Outfit { id = Id(), name = "Outfit " + i, guid = Id() };
+                    for (int n = 0; n < 600; n++) outfit.parts.Add(new PartState { key = "Prop " + n + "/A part with a longer name", shown = n % 2 == 0 });
+                    character.outfits.Add(outfit);
+                }
+                character.outfit = character.outfits[0].id;
+                var data = new Wardrobe { character = character.id };
+                data.characters.Add(character);
+                Assert.True(new FaceStore(dir).SaveWardrobe(data));
+                character.name = "Changed later";
+                Assert.True(new FaceStore(dir).SaveWardrobe(data));
+                Assert.Greater(new FileInfo(Directory.GetFiles(dir, "*.json").Single()).Length, 1024 * 1024);
+                var read = new FaceStore(dir).LoadWardrobe(out bool writable);
+                Assert.True(writable);
+                Assert.AreEqual(UnityEngine.JsonUtility.ToJson(data), UnityEngine.JsonUtility.ToJson(read));
+            }
+            finally { if (Directory.Exists(dir)) Directory.Delete(dir, true); }
+        }
+
+        [Test]
         public void WardrobeRecoversAndProtectsNewerData()
         {
             string dir = Path.Combine(Path.GetTempPath(), "StudioWardrobe-" + System.Guid.NewGuid().ToString("N"));
@@ -365,7 +393,7 @@ namespace Studio.Tests
                     store.LoadWardrobe(out writable);
                     Assert.False(writable, "A locked file may still be valid");
                 }
-                const string future = "{\"version\":2}";
+                const string future = "{\"version\":3}";
                 File.WriteAllText(file, future);
                 store.LoadWardrobe(out writable);
                 Assert.False(writable);
@@ -518,7 +546,7 @@ namespace Studio.Tests
                 AssertNoOverlap(daily);
                 Assert.IsNull(daily.Q("live-state"), "Only needed for finding faults");
                 // Longest messages while everything runs.
-                daily.Q<Label>("live-hint").text = "未偵測到人物，請檢查鏡頭與光線。";
+                daily.Q<Label>("live-hint").text = "未偵測到人物，請檢查攝影機與光線。";
                 daily.Q<Label>("mic-hint").text = "收音中 · 說話";
                 daily.Q<Label>("output-hint").text = "輸出中。OBS 請用「遊戲擷取」，勾選「允許透明」。\n「半身」已調整。可保存角度，或按「半身」還原。";
                 yield return null;
@@ -688,10 +716,10 @@ namespace Studio.Tests
                 Assert.AreEqual("F9", root.Q<Button>("hotkey-0-key").text);
                 Assert.True(root.Q<Toggle>("hotkey-0").value);
                 Assert.False(root.Q<Toggle>("hotkey-1").value);
-                Assert.AreEqual("未設定", root.Q<Button>("hotkey-2-key").text);
+                Assert.AreEqual("＋ 設定按鍵", root.Q<Button>("hotkey-2-key").text);
                 Assert.AreEqual("F8", root.Q<Button>("stand-" + (int)Stance.HandOnHip + "-key").text);
                 Assert.False(root.Q<Toggle>("stance-keys-on").value || root.Q<Toggle>("expression-keys-on").value);
-                Assert.AreEqual("純聲音", root.Q<DropdownField>("mouth-mode").value);
+                Assert.AreEqual("僅聲音", root.Q<DropdownField>("mouth-mode").value);
                 Assert.AreEqual(35, root.Q<Slider>("voice-mix").value);
                 Assert.AreEqual(-50, root.Q<Slider>("mic-gate").value);
                 Assert.AreEqual((int)TrackingMode.UpperBody, root.Q<DropdownField>("tracking-mode").index);
@@ -699,7 +727,7 @@ namespace Studio.Tests
                 Assert.AreEqual(2, root.Q<DropdownField>("resolution").index);
                 Assert.AreEqual(1, root.Q<DropdownField>("frame-rate").index);
                 Assert.False(root.Q<Toggle>("outfit-fade").value);
-                Assert.AreEqual(.5f, root.Q<Slider>("expression-fade").value);
+                Assert.AreEqual(500, root.Q<Slider>("expression-fade").value);
                 Assert.AreEqual(Visibility.Visible, root.Q("voice-mix").Q(className: "unity-base-slider__text-field").resolvedStyle.visibility);
                 Assert.AreEqual("日文", root.Q<DropdownField>("vowel-language").value);
                 Assert.AreEqual("日文母音尚未校正。", root.Q<Label>("vowel-hint").text);
@@ -753,9 +781,11 @@ namespace Studio.Tests
                     Assert.NotNull(root.Q("page-0").Q(id), id);
                 foreach (string id in new[] { "vowel-capture", "vowel-language", "vowel-hint" })
                     Assert.NotNull(root.Q("page-1").Q(id), id);
-                foreach (string id in new[] { "mouth-mode", "voice-mix", "voice-strength", "vowel-use" })
-                    Assert.NotNull(root.Q("page-5").Q(id), id);
+                foreach (string id in new[] { "mouth-mode", "voice-mix", "voice-strength", "vowel-use", "live-JawOpen-pick" })
+                    Assert.NotNull(root.Q("page-5").Q("speech").Q(id), id);
                 Assert.NotNull(root.Q("page-4").Q("outfit-fade"));
+                var closet = root.Q<ScrollView>("page-4").contentContainer;
+                Assert.AreEqual(closet.IndexOf(root.Q("wardrobe-hint")) + 1, closet.IndexOf(root.Q("outfit-fade")), "Above all that it applies to");
                 Assert.NotNull(root.Q("page-5").Q("expression-keys-on"));
                 Assert.NotNull(root.Q("page-6").Q("stance-keys-on"));
                 foreach (string id in new[] { "Yaw-gain", "gaze", "arm-fade", "cheek-spread", "reset-HeadAndGaze", "reset-Arms", "reset-Surface" })
@@ -774,7 +804,7 @@ namespace Studio.Tests
                     Assert.AreEqual(1, root.Q(id).Query<Label>(className: "waiting").Where(l => l.text == "載入角色後會顯示。" && l.resolvedStyle.display == DisplayStyle.Flex).ToList().Count, id);
                 Assert.AreEqual(1, root.Q("page-5").Query(className: "entry-titles").ToList().Count(e => e.resolvedStyle.display == DisplayStyle.None));
                 Assert.AreEqual(1, root.Q("page-6").Query(className: "entry-titles").ToList().Count(e => e.resolvedStyle.display == DisplayStyle.None));
-                foreach (string id in new[] { "live-expressions", "jelly-eyes", "live-motion" })
+                foreach (string id in new[] { "live-expressions", "vowel-shapes", "jelly-eyes", "live-motion" })
                 {
                     var shown = root.Q(id).Q(className: "unity-foldout__content").Children().Where(e => e.resolvedStyle.display == DisplayStyle.Flex).ToArray();
                     Assert.AreEqual(1, shown.Length, id);
@@ -784,7 +814,7 @@ namespace Studio.Tests
                 Assert.AreEqual(DisplayStyle.Flex, root.Q("page-1").style.display.value);
                 Assert.True(root.Q("vowel-capture").GetFirstAncestorOfType<Foldout>().value);
                 foreach (string id in new[] { "hotkeys-on", "hotkey-0", "hotkey-4-key", "hotkey-4-clear", "hotkey-5-key", "hotkeys-reset" })
-                    Assert.NotNull(root.Q("page-2").Q(id), id);
+                    Assert.NotNull(root.Q("page-0").Q(id), id);
                 Assert.AreEqual(Visibility.Visible, root.Q("shot-save").resolvedStyle.visibility, "Grey while there is nothing to save");
                 // Shown from the start, so that they neither leave a gap nor move the buttons later.
                 foreach (string id in new[] { "face-instruction", "gaze-hint" })
@@ -850,7 +880,7 @@ namespace Studio.Tests
                         {
                             root.Q("begin").style.display = root.Q<Label>(className: "mode").style.display = DisplayStyle.None;
                             hide.style.display = root.Q("end").style.display = status.style.display = DisplayStyle.Flex;
-                            root.Q<Label>("status-camera").text = tries % 2 == 0 ? "鏡頭 未偵測到人物" : "鏡頭 關閉";
+                            root.Q<Label>("status-camera").text = tries % 2 == 0 ? "攝影機 未偵測到人物" : "攝影機 關閉";
                             root.Q<Label>("status-mic").text = "麥克風 啟動中";
                             root.Q<Label>("status-output").text = "輸出 視窗未開";
                             yield return null;
@@ -875,8 +905,9 @@ namespace Studio.Tests
                             Assert.LessOrEqual(element.worldBound.xMax, page.contentViewport.worldBound.xMax + 1, id);
                         }
                     }
-                    if (i == 2)
+                    if (i == 0)
                     {
+                        page.Q<Foldout>("live-hotkeys").value = true;
                         // Short and long key names both leave room for the action and the clear button.
                         var keys = Enumerable.Range(0, Hotkey.Count).Select(k => page.Q<Button>($"hotkey-{k}-key")).ToArray();
                         for (int k = 0; k < keys.Length; k++) keys[k].text = k % 2 == 0 ? "Ctrl+Alt+1" : "Ctrl+Alt+Shift+PageDown";
@@ -893,20 +924,6 @@ namespace Studio.Tests
                             Assert.LessOrEqual(keys[k].worldBound.xMax, clear.worldBound.xMin + 1, place);
                             Assert.LessOrEqual(clear.worldBound.xMax, page.contentViewport.worldBound.xMax + 1, place);
                         }
-                    }
-                    if (i == 4)
-                    {
-                        // Shown only while dropped clothes wait for a choice.
-                        // The window refreshes a few times a second and hides it again, so that moment is not measured.
-                        var dressing = page.Q("dressing");
-                        for (int tries = 0; tries < 10 && (tries == 0 || dressing.style.display.value == DisplayStyle.None); tries++)
-                        {
-                            dressing.style.display = DisplayStyle.Flex;
-                            yield return null;
-                            yield return null;
-                        }
-                        Assert.AreEqual(DisplayStyle.Flex, dressing.style.display.value);
-                        AssertNoOverlap(page);
                     }
                     // Field names must not be cut off with an ellipsis.
                     foreach (var field in page.Query<DropdownField>().ToList())
@@ -926,7 +943,7 @@ namespace Studio.Tests
                 }
                 window.CreateGUI();
                 Assert.True(root.Q("tab-6").ClassListContains("selected"));
-                Assert.AreEqual(8, root.Query<ScrollView>().ToList().Count);
+                Assert.AreEqual(8, root.Query<ScrollView>().ToList().Count(s => !s.ClassListContains("strip")));
                 Assert.False(EditorApplication.isPlayingOrWillChangePlaymode);
             }
             finally { window.Close(); }

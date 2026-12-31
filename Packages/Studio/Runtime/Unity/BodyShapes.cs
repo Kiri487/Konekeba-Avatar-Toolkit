@@ -225,6 +225,8 @@ namespace Studio.Validation
             if (shape?.Kind == ShapeKind.Face) { SetFace(shape, value); return; }
             if (reload || worn.Outfit == null || Shapes?.Has(shape) != true || float.IsNaN(value)) return;
             float before = shape.Value;
+            // Otherwise the end of a preview would bring back the old value.
+            UncoverShapes();
             Shapes.Set(shape, value);
             if (shape.Value == before) return;
             var changes = worn.Outfit.shapes;
@@ -262,6 +264,10 @@ namespace Studio.Validation
             StoreWardrobe();
             if (dailyDue) PreferencesNotSaved = !store.SaveDaily(daily);
             dailyDue = false;
+            if (!voiceDue) return;
+            RememberVoice();
+            voiceDue = PreferencesNotSaved && !now;
+            if (voiceDue) shapesDue = Time.unscaledTimeAsDouble + RetryInterval;
         }
     }
 }

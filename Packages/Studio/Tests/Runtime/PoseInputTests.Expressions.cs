@@ -253,9 +253,11 @@ namespace Studio.Validation.Tests
                 var held = root.Q("expression-shape-mouthSmile");
                 int taken = preview.ExpressionPictures;
                 yield return Wait(1);
-                Assert.Greater(preview.ExpressionPictures, taken);
-                Assert.AreSame(held, root.Q("expression-shape-mouthSmile"), "A new picture leaves the settings alone");
+                Assert.AreEqual(taken, preview.ExpressionPictures, "Not while it is being changed");
+                Assert.AreSame(held, root.Q("expression-shape-mouthSmile"));
                 Press("expression-settings-1");
+                yield return Frames();
+                Assert.Greater(preview.ExpressionPictures, taken);
                 yield return Wait(.3);
                 Press("expression-settings-0");
                 yield return Wait(.3);
