@@ -223,7 +223,7 @@ namespace Studio.Validation
                     // A model without usable arms leaves the mode switched off, which must not stick.
                     var arms = TrackingFace.Motion.Profile.arms;
                     session.Take(TrackingFace);
-                    session.Motion.Profile.arms.modeEnabled = hands != null && session.Camera.PoseEnabled &&
+                    session.Motion.Profile.arms.modeEnabled = hands != null && session.Mode == TrackingMode.Full &&
                         (arms.modeEnabled || Hands == null);
                 }
                 var releaseError = Release();

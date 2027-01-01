@@ -62,7 +62,7 @@ KlakSpout, The Unlicense: text 24
 C. Terms for the output window (KonekebaOutput)
 -----------------------------------------------
 KonekebaOutput was made with Unity®. Unity is a trademark or registered trademark of
-Unity Technologies. Copyright © 2005-2026 Unity Technologies. All rights reserved.
+Unity Technologies. Copyright © 2005-2027 Unity Technologies. All rights reserved.
 
 These terms cover the Unity Runtime inside KonekebaOutput. They do not limit your rights
 under the MIT License to the parts written for Konekeba, or what you may do with the

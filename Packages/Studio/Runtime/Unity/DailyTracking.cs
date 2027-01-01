@@ -101,7 +101,7 @@ namespace Studio.Validation
             var arms = session.Motion.Profile.arms;
             bool previousArms = arms.modeEnabled;
             session.SetPoseTracking(mode != TrackingMode.Face);
-            arms.modeEnabled = mode != TrackingMode.Face && Hands != null;
+            arms.modeEnabled = mode == TrackingMode.Full && Hands != null;
             session.SetHandTracking(mode == TrackingMode.Full);
             if (StartDevice(session, device))
             {

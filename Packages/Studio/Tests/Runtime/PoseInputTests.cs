@@ -337,7 +337,7 @@ namespace Studio.Validation.Tests
         }
 
         [UnityTest]
-        public IEnumerator SharedFramesDriveSeatedCopyUntilSourceSwitch()
+        public IEnumerator SharedFramesDriveSeatedCopyUntilSourceSwitch([Values] bool withHands)
         {
             var source = new GameObject("Test torso");
             var avatar = AvatarPreviewTests.Skeleton(source, true);
@@ -352,12 +352,14 @@ namespace Studio.Validation.Tests
                 hands.Bind(1.6f);
                 hands.Relax();
                 var rest = hands.Left.Upper.localRotation;
+                // Saved by an old version. It does not move the arms without the hands.
                 session.Motion.Profile.arms.enabled = true;
                 session.Open();
                 session.SelectSource(true);
                 session.Motion.MirrorMotion = false;
                 session.Camera.EnablePose(true);
-                session.Camera.Start(() => feed, () => face, clock.Now, pose: () => body);
+                session.Camera.EnableHands(withHands);
+                session.Camera.Start(() => feed, () => face, clock.Now, pose: () => body, hand: () => hand);
                 session.Torso.Upper.Follow = true;
                 session.Torso.Begin(clock.Now);
                 for (int i = 1; i <= 13; i++)
@@ -375,10 +377,12 @@ namespace Studio.Validation.Tests
                     session.Rig.Apply(session.Motion.Output, session.Torso.Output, session.Torso.Upper.Output);
                     session.ApplyHands(hands, .04f);
                 }
-                Assert.True(hands.Tracking);
-                Assert.AreEqual(ArmState.Live, hands.Left.Motion.State);
+                Assert.AreEqual(withHands, hands.Tracking);
+                Assert.AreEqual(withHands ? ArmState.Live : ArmState.Rest, hands.Left.Motion.State);
                 Assert.AreEqual(ArmState.Rest, hands.Right.Motion.State);
-                Assert.Greater(Quaternion.Angle(rest, hands.Left.Upper.localRotation), 5);
+                if (withHands) Assert.Greater(Quaternion.Angle(rest, hands.Left.Upper.localRotation), 5);
+                else Assert.Less(Quaternion.Angle(rest, hands.Left.Upper.localRotation), .1f);
+                // The body and the shoulders follow either way.
                 Assert.Greater(session.Torso.Upper.Output.X, .1f);
                 Assert.True(session.Rig.Shoulders.Moving);
                 Assert.True(session.Torso.PitchCalibrated);

@@ -97,7 +97,7 @@ namespace Studio.Validation
 
         void BuildArmStudy(Foldout group)
         {
-            Text(group, T("完整追蹤並完成坐姿置中後開始。依控制台上方提示動作，每組倒數 3 秒、錄 10 秒。"), "description");
+            Text(group, T("以「臉部＋上半身（含雙手）」追蹤並完成坐姿置中後開始。依控制台上方提示動作，每組倒數 3 秒、錄 10 秒。"), "description");
             Text(group, T("僅存本機追蹤與骨骼數值，不含影音。停止時捨棄未完成的一組。"), "description");
             var state = Text(group, "", "mapping-state");
             var row = Add(group,"controls");

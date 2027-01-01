@@ -104,6 +104,7 @@ namespace Studio.Validation.Tests
                     Assert.AreEqual(mode, current.Mode);
                     Assert.AreEqual(mode != TrackingMode.Face, current.Camera.PoseEnabled);
                     Assert.AreEqual(mode == TrackingMode.Full, current.Camera.HandsEnabled);
+                    Assert.AreEqual(mode == TrackingMode.Full, current.Motion.Profile.arms.modeEnabled, "Arms belong to the hands");
                     Assert.False(current.ModelChanged);
                     Assert.False(current.Torso.Calibrating || current.Torso.Calibrated);
                     yield return null;

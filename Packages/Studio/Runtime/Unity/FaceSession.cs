@@ -288,9 +288,10 @@ namespace Studio.Validation
                 return;
             }
             double now = clock.Now;
-            if (Active && Webcam && Camera.Active && Camera.PoseEnabled)
+            // The mode decides, also for models that were saved when the arms had a switch of their own.
+            if (Active && Webcam && Camera.Active && Mode == TrackingMode.Full)
                 hands.Track(Camera.Pose, now, Torso, Motion.MirrorMotion, Motion.Profile.arms, dt,
-                    Camera.HandsEnabled ? Camera.Hands : null, Fingers, Camera.Aspect);
+                    Camera.Hands, Fingers, Camera.Aspect);
             else hands.Tick(dt);
             if (Study.Recording) Study.Capture(this,hands,now,dt);
         }
