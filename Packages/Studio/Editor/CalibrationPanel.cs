@@ -169,7 +169,7 @@ namespace Studio.Validation
             center.EnableInClassList("next", canCenter && !showingCenter && !s.Torso.Calibrated);
             center.text = showingCenter ? T("取消置中") :
                 active && s.Torso.Calibrated ? T("重新置中") : T("坐姿置中");
-            center.tooltip = !active || !s.CanCenterTorso ? T("請啟用上半身或完整追蹤。置中僅在本次追蹤有效。") :
+            center.tooltip = !active || !s.CanCenterTorso ? T("請選擇含上半身的模式並開始追蹤。置中僅在本次追蹤有效。") :
                 showingCenter ? T("請面向正前方，放鬆雙肩並坐正。") :
                 !canCenter ? T("請讓雙肩入鏡，畫面需包含頭頂至腰部。") :
                 s.Torso.Status.StartsWith("Retry") ? T("雙肩不穩，請坐正後重試。") :

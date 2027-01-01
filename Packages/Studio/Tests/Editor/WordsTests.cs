@@ -313,7 +313,7 @@ namespace Studio.Tests
             Assert.AreEqual(DisplayStyle.Flex, root.Q("page-7").style.display.value);
             Assert.True(root.Q("tab-2").ClassListContains("selected"));
             Assert.AreEqual(language != Language.Chinese, root.Q("about-translation") != null);
-            Assert.True(root.Q("page-7").Query<Label>().ToList().Any(l => l.text == "v0.2.0 · MIT License"));
+            Assert.True(root.Q("page-7").Query<Label>().ToList().Any(l => l.text == "v0.2.1 · MIT License"));
             Assert.AreEqual("https://ko-fi.com/kiri487_xxx", root.Q("about-support").tooltip);
             Assert.AreEqual("https://kiri487.github.io/", root.Q("about-author").tooltip);
             const string repository = "https://github.com/Kiri487/Konekeba-Avatar-Toolkit";

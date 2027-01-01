@@ -762,6 +762,10 @@ namespace Studio.Tests
         [UnityTest]
         public IEnumerator FloatingWindowFitsNarrowLayoutAndKeepsSelectionOnRebuild()
         {
+            // Starts with the defaults, whatever was chosen in this project.
+            var real = StudioWindow.OpenStore;
+            string dir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+            StudioWindow.OpenStore = () => new FaceStore(dir);
             var window = ScriptableObject.CreateInstance<StudioWindow>();
             try
             {
@@ -946,7 +950,12 @@ namespace Studio.Tests
                 Assert.AreEqual(8, root.Query<ScrollView>().ToList().Count(s => !s.ClassListContains("strip")));
                 Assert.False(EditorApplication.isPlayingOrWillChangePlaymode);
             }
-            finally { window.Close(); }
+            finally
+            {
+                window.Close();
+                StudioWindow.OpenStore = real;
+                if (Directory.Exists(dir)) Directory.Delete(dir, true);
+            }
         }
     }
 }

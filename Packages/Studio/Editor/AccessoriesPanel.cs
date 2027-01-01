@@ -78,6 +78,9 @@ namespace Studio.Validation
             field.RegisterValueChangedCallback(e =>
             {
                 e.StopPropagation();
+                // The text shown inside also tells when it changes, in the name of the field. After a drop that
+                // comes late, and would undo the place that was found.
+                if (e.newValue != field.value) return;
                 chosen(e.newValue == PlaceName("") ? "" : Places.FirstOrDefault(p => T(p.name) == e.newValue).at);
             });
             return field;

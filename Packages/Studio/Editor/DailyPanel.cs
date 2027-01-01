@@ -8,7 +8,7 @@ namespace Studio.Validation
 {
     public sealed partial class StudioWindow
     {
-        static readonly string[] Modes = { "僅臉部", "臉部＋上半身", "完整追蹤（含雙手）" };
+        static readonly string[] Modes = { "僅臉部", "臉部＋上半身（不含雙手）", "臉部＋上半身（含雙手）" };
         DropdownField characters, outfits, devices, trackingMode;
         Button reloadModel, scan, start, stop, center, release;
         Toggle mirror;
@@ -312,7 +312,7 @@ namespace Studio.Validation
                 if (!session.Torso.Shoulders) return T("請後退，讓雙肩入鏡。");
                 if (session.Torso.Status.StartsWith("Retry")) return T("雙肩不穩，請坐正後重新置中。");
                 if (!session.Torso.Calibrated || !session.Torso.Enabled) return T("請坐正後按「坐姿置中」。");
-                if (preview.Hands?.Manual == true) return T("手動 IK 控制中，解除後可恢復手臂追蹤。");
+                if (source.HandsEnabled && preview.Hands?.Manual == true) return T("手動 IK 控制中，解除後可恢復手臂追蹤。");
             }
             return source.FaceStats.Tracking(session.Now) ? T("追蹤中，僅在本機處理影像。") : source.PoseEnabled ? T("未偵測到臉部，請面向鏡頭。") : NobodySeen;
         }

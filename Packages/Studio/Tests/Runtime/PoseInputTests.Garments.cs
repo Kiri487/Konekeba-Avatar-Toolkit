@@ -381,6 +381,26 @@ namespace Studio.Validation.Tests
                 Assert.IsNull(Ask());
                 Assert.AreSame(dressed, preview.WornOutfit);
 
+                // A drop is itself an event, so the texts of the new fields are only told about after it.
+                // They are no choice, and the place that was found stays.
+                void Drop(ChangeEvent<int> e)
+                {
+                    root.UnregisterCallback<ChangeEvent<int>>(Drop);
+                    add.Invoke(window, new object[] { character, file, GarmentKind.Unset });
+                }
+                root.RegisterCallback<ChangeEvent<int>>(Drop);
+                using (var drop = ChangeEvent<int>.GetPooled(0, 1))
+                {
+                    drop.target = root;
+                    root.SendEvent(drop);
+                }
+                yield return Panel();
+                Assert.AreEqual(root.Q<DropdownField>("dressing-place").choices[0], root.Q<DropdownField>("dressing-place").value);
+                Assert.True(root.Q<Button>("dress-add").enabledSelf, "Dropped with the mouse");
+                Press("dress-cancel");
+                yield return Panel();
+                Assert.IsNull(Ask());
+
                 add.Invoke(window, new object[] { character, file, GarmentKind.Unset });
                 bases = root.Q<DropdownField>("dressing-base");
                 bases.value = plain.name;
